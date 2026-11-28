@@ -777,3 +777,44 @@ NDI® est une marque déposée de Vizrt NDI AB. ADR 0008.
   `runtime::a_camera_takes_the_sound_of_its_audio_device` (fausse caméra et faux micro par le
   moteur réel : tranche, session du replay, ISO, périphérique retiré puis rendu). Pour ce
   dernier, `IoRuntime::start_with` prend aussi une liste de caméras donnée (sans moniteur).
+
+## Phase 7B — Input d'un invité à distance (ADR 0019, étape 7B.2, 2026-11-28)
+- **Guichet** (`vma_engine::GuestDoor`, sans GStreamer) : la signalisation (`vma-api`, étape
+  7B.3) y dépose l'offre WHIP d'un invité et attend la réponse ; `vma-io` la prend. Une seule
+  session à la fois : une deuxième offre est refusée (`Busy`) tant que la première vit, et
+  l'invité qui revient après une coupure repasse par le même guichet. `leave` = le `DELETE`
+  WHIP ; `GuestDoors::close` = input retiré ou lien révoqué.
+- **Pipeline** (`Media::Guest`, `guest.rs`) :
+  - il ne s'ouvre que lorsqu'une offre attend au guichet, **tout de suite** (pas de délai
+    1 / 2 / 5 / 10 s : c'est l'invité qui rappelle) ;
+  - `webrtcbin` (bundle max, tampon de gigue de 200 ms), avec des transceivers en réception
+    portant **nos** codecs : vidéo VP8, sinon H264 en mode de paquetisation 1 (contrainte de
+    base d'abord), son Opus. Numéros de payload, extension transport-cc et retours RTCP sont
+    ceux de l'offre ;
+  - chaque flux ouvert par `webrtcbin` passe par un `decodebin`, puis par les mêmes
+    branches que les autres inputs (vidéo vers `videoconvert ! appsink`, premier son vers
+    l'anneau). C'est une source réseau, donc les images sont calées sur les ticks comme pour
+    SRT et NDI®.
+- **Négociation sans trickle**, sur les threads de `webrtcbin` (promesses), jamais sur
+  `vma-io` : offre distante, réponse, collecte ICE complète, puis la réponse repart par le
+  guichet. Une offre qu'on ne sait pas servir (pas du SDP, aucun de nos codecs vidéo) est
+  refusée avec sa raison, et le guichet prend la suivante.
+- **Fin de session** :
+  - l'invité part (`DELETE`) : l'input est perdu tout de suite (« the guest left ») ;
+  - ICE `failed` ou `closed`, ou pas de réponse en 10 s ;
+  - plus d'image (le chien de garde commun, 0,5 s au moins).
+
+  Le guichet reprend alors l'offre suivante.
+- **Client WHIP de test** (`whip_client`, public, pour les tests et les soaks ; pas dans
+  l'application) : n'importe quelle source `gst-launch`, encodée en VP8 et Opus.
+
+### Critères (étape 7B.2)
+| Critère | Test | Statut |
+|---|---|---|
+| Une vraie offre de navigateur (Chromium 156, adresses anonymisées) reçoit nos codecs avec ses numéros (payload, transport-cc) | `guest::tests::a_browser_offer_is_answered_with_our_codecs_and_its_numbers` | CI |
+| H264 : mode 1 seulement, contrainte de base d'abord ; une offre sans notre vidéo est refusée | `guest::tests::{h264_in_packetization_mode_1_constrained_baseline_first, an_offer_without_our_video_is_refused}` | CI |
+| **G6** (côté `vma-io`) : images (640×360) et son d'un invité arrivent dans l'input ; un deuxième invité est refusé tant que le premier est là | `guest::tests::a_guest_sends_its_pictures_and_its_sound` | CI |
+| **G6** : réseau coupé (sans `DELETE`) → perdu sur silence ; l'invité rappelle → répondu tout de suite (0,43 s sur la machine de dev), images reparties | `guest::tests::a_guest_that_drops_is_lost_then_comes_back` | CI |
+| `DELETE` → perdu en moins de 200 ms ; offre refusée par le guichet, puis invité suivant accepté | `guest::tests::{a_guest_that_leaves_is_lost_at_once, an_offer_without_our_codecs_is_refused_through_the_door}` | CI |
+| Guichet : une session à la fois, refus, délai, fermeture | `engine` `guest::tests::*` | CI |
+| Synchro image / son de bout en bout (flash + bip) | étape 7B.3 (moteur) | — |

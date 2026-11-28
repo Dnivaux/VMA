@@ -182,7 +182,7 @@ impl<F: Feeds> PipelineSlot<F> {
                 None if running.pictures() > 0 => self.attempts = 0,
                 None => {}
             },
-            None if now >= self.retry_at => {
+            None if self.recipe.ready(now >= self.retry_at) => {
                 match GstInput::start(self.input, &self.recipe, self.feeds.clone()) {
                     Ok(mut running) => {
                         running.set_looping(self.looping);

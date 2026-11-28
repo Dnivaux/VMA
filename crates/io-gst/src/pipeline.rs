@@ -176,6 +176,12 @@ pub(crate) enum Media {
     Srt(vma_engine::SrtSource),
     /// An NDI® source, by its name: `ndisrc ! ndisrcdemux`, live.
     Ndi(String),
+    /// A remote guest (ADR 0019): opened when an offer waits at its door, by `webrtcbin`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "opened by the engine from 7B.3")
+    )]
+    Guest(vma_engine::GuestDoor),
 }
 
 /// A capture device to open in the mode closest to the master format.
@@ -286,6 +292,31 @@ impl Recipe {
         }
     }
 
+    /// A remote guest: live, lost when silent; a network source. It opens when the guest
+    /// calls (an offer at its door), at once ([`Self::ready`]).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "opened by the engine from 7B.3")
+    )]
+    pub(crate) fn guest(door: vma_engine::GuestDoor, ticks: TickGrid) -> Self {
+        Self {
+            media: Media::Guest(door),
+            sync: false,
+            watchdog: true,
+            patient: false,
+            pace: Some(Pace::network(ticks)),
+        }
+    }
+
+    /// Whether a pipeline down may (re)start now: a guest's when an offer waits at its door
+    /// (no retry delay: the guest calls again), any other once its retry delay is over.
+    pub(crate) fn ready(&self, retry_due: bool) -> bool {
+        match &self.media {
+            Media::Guest(door) => door.has_offer(),
+            _ => retry_due,
+        }
+    }
+
     fn has_timeline(&self) -> bool {
         matches!(self.media, Media::File(_))
     }
@@ -345,6 +376,8 @@ pub(crate) struct GstInput {
     mode: Option<CaptureMode>,
     /// `Some` for the sync source: its generator thread (stopped before the pipeline).
     generator: Option<crate::sync_source::Generator>,
+    /// `Some` for a remote guest: its session (ended after the pipeline stops).
+    guest: Option<crate::guest::Session>,
 }
 
 impl GstInput {
@@ -356,6 +389,7 @@ impl GstInput {
     ) -> Result<Self, IoError> {
         let mut mode = None;
         let mut sync_source = None;
+        let mut guest = None;
         // Where the pictures and the sound of the input are offered when it is recorded.
         let record = RecordSlot::default();
         let sound = |ring: Option<RingWriter>| {
@@ -382,6 +416,21 @@ impl GstInput {
             Media::File(path) => file_pipeline(path, sound(feeds.audio(input)))?,
             Media::Srt(source) => srt_pipeline(source, sound(feeds.audio(input)))?,
             Media::Ndi(name) => ndi_pipeline(name, sound(feeds.audio(input)))?,
+            Media::Guest(door) => {
+                let offer = door
+                    .take_offer()
+                    .ok_or_else(|| IoError::Pipeline("no offer from the guest".into()))?;
+                match crate::guest::pipeline(&offer.sdp, sound(feeds.audio(input))) {
+                    Ok((parts, webrtc)) => {
+                        guest = Some((door.clone(), offer, webrtc));
+                        parts
+                    }
+                    Err(reason) => {
+                        crate::guest::refuse(door, offer, reason.clone());
+                        return Err(IoError::Pipeline(reason));
+                    }
+                }
+            }
             Media::Capture(capture) => {
                 let (source, chosen) = open_device(capture)?;
                 let parts = capture_pipeline(source, &chosen)?;
@@ -465,8 +514,13 @@ impl GstInput {
         if let Err(e) = pipeline.set_state(target) {
             // Never drop a pipeline outside `NULL` (a missing file fails right here).
             let _ = pipeline.set_state(gst::State::Null);
+            if let Some((door, offer, _)) = guest {
+                crate::guest::refuse(&door, offer, format!("cannot start: {e}"));
+            }
             return Err(IoError::Pipeline(format!("cannot start: {e}")));
         }
+        let guest =
+            guest.map(|(door, offer, webrtc)| crate::guest::negotiate(door, offer, &webrtc));
         let generator = match sync_source {
             Some((video, audio, spec)) => {
                 match crate::sync_source::start(&pipeline, video, audio, spec) {
@@ -481,6 +535,7 @@ impl GstInput {
         };
         Ok(Self {
             generator,
+            guest,
             pipeline,
             shared,
             notes,
@@ -504,6 +559,9 @@ impl GstInput {
     /// `Some(reason)` once the input is lost: bus error, end of a live stream, or silence.
     /// Also performs the first seek of a video file once it is prerolled.
     pub(crate) fn poll(&mut self, now: Instant) -> Option<String> {
+        if let Some(reason) = self.guest.as_ref().and_then(|g| g.poll(now)) {
+            return Some(reason);
+        }
         while let Ok(note) = self.notes.try_recv() {
             match (note, &mut self.player) {
                 (Note::Lost(reason), _) => return Some(reason),
@@ -641,7 +699,7 @@ impl Drop for GstInput {
     }
 }
 
-type Parts = (gst::Pipeline, gst::Element, gst_app::AppSink);
+pub(crate) type Parts = (gst::Pipeline, gst::Element, gst_app::AppSink);
 
 /// Follows the caps reaching `convert`: a source format with alpha limits `sink` to the
 /// formats that keep it, before `videoconvert` negotiates (the probe runs first).
@@ -806,7 +864,7 @@ fn ndi_pipeline(name: &str, audio: Option<SoundOut>) -> Result<Parts, IoError> {
 /// Links the pads `decode` creates: the first video stream to `convert`, the first sound
 /// stream to `audio` (if any; `sync`: paced by the clock, a file), any other stream to a
 /// `fakesink`.
-fn route_decoded(
+pub(crate) fn route_decoded(
     decode: &gst::Element,
     pipeline: &gst::Pipeline,
     convert: &gst::Element,

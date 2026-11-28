@@ -25,6 +25,8 @@ crossbeam-channel.workspace = true
 gstreamer.workspace = true
 gstreamer-app.workspace = true
 gstreamer-video.workspace = true
+gstreamer-webrtc.workspace = true
+gstreamer-sdp.workspace = true
 
 [dev-dependencies]
 pollster.workspace = true

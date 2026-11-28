@@ -70,6 +70,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 gstreamer = "0.25"                                           # MIT OR Apache-2.0 (bindings ; GStreamer lui-même LGPL-2.1+, lié dynamiquement, ADR 0004)
 gstreamer-app = "0.25"                                       # MIT OR Apache-2.0
 gstreamer-video = "0.25"                                     # MIT OR Apache-2.0
+gstreamer-webrtc = "0.25"                                    # MIT OR Apache-2.0 (webrtcbin, gst-plugins-bad LGPL-2.1, lié dynamiquement, ADR 0019)
+gstreamer-sdp = "0.25"                                       # MIT OR Apache-2.0
 # NDI® plugin of gst-plugins-rs, registered statically (ADR 0008): loads the NDI runtime at run
 # time (never linked nor shipped). Exception in deny.toml for this crate only.
 gst-plugin-ndi = "0.15.4"                                    # MPL-2.0

@@ -14,6 +14,7 @@ mod command;
 mod control;
 mod feed;
 mod gpu_time;
+mod guest;
 mod journal;
 mod multiview;
 mod output_spec;
@@ -48,6 +49,7 @@ pub use control::{
     headless,
 };
 pub use feed::{FeedError, FeedRegistry, FeedStats, FeedStatsSnapshot, FrameSink};
+pub use guest::{GuestDoor, GuestDoors, GuestOffer, GuestRefusal, GuestReply};
 pub use journal::{Journal, JournalLine, JournalStats, Origin, Outcome, ReplayError, replay};
 pub use multiview::slot_inputs as multiview_inputs;
 pub use output_spec::{

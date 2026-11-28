@@ -391,8 +391,8 @@ vraie caméra et le module Companion restent pour la fin).
 | Étape | Contenu | Statut |
 |---|---|---|
 | 7B.1 | Q6–Q8 (tranchées, spec § 7) ; essai `webrtcbin` derrière notre signalisation, contre Chromium et GStreamer ([`tests/trials/webrtc-whip-whep/`](tests/trials/webrtc-whip-whep/)) ; [ADR 0019](docs/adr/0019-invites-webrtc.md) accepté (questions A–C : les recommandations) | ✅ |
-| 7B.2 | `io-gst` : pipeline d'invité (`webrtcbin`, négociation, décodage → images calées sur les ticks et son daté), client WHIP de test ; synchro (flash + bip), perte et retour du réseau (G6) | — |
-| 7B.3 | Moteur et serveur des invités : `InputSpec::Guest`, liens (jeton `Secret`, une session à la fois, révocation), écouteur HTTPS à part (auto-signé ou fourni), routes WHIP (G8) | — |
+| 7B.2 | `io-gst` : pipeline d'invité (`webrtcbin`, négociation asynchrone, codecs de l'offre, décodage → images calées sur les ticks et son), guichet `GuestDoor` (`engine`), client WHIP de test ; perte et retour du réseau, départ, refus (G6 côté `vma-io`) | CI en cours |
+| 7B.3 | Moteur et serveur des invités : `InputSpec::Guest`, liens (jeton `Secret`, une session à la fois, révocation), écouteur HTTPS à part (auto-signé ou fourni), routes WHIP ; synchro de bout en bout, flash + bip (G6, G8) | — |
 | 7B.4 | Retour : WHEP, Program 1280×720 encodé une fois, *mix-minus* par invité (amendement ADR 0007) (G7) | — |
 | 7B.5 | Page de l'invité (embarquée), UI (liens, état, révocation), projet, API native | — |
 | 7B.6 | Soak 20 min (2 invités + retour, G11) ; checklist sur vrais appareils ; **revue** | — |

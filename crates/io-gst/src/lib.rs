@@ -19,6 +19,7 @@ mod audio_devices;
 mod clock;
 mod devices;
 mod feeds;
+mod guest;
 mod headphones;
 mod html;
 mod master_record;
@@ -35,6 +36,7 @@ mod stinger;
 mod supervisor;
 mod sync;
 mod sync_source;
+pub mod whip_client;
 
 pub use audio_devices::AudioDevices;
 pub use clock::stream_clock;

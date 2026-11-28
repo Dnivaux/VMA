@@ -77,7 +77,7 @@ jobs:
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
-            gstreamer1.0-libav gstreamer1.0-tools libopenh264-dev
+            gstreamer1.0-libav gstreamer1.0-tools gstreamer1.0-nice libopenh264-dev
       - name: Install GStreamer (Windows)
         if: runner.os == 'Windows'
         uses: ./.github/actions/gstreamer-windows
@@ -127,6 +127,13 @@ jobs:
           done
           # Present on both runners: the SRT tests (B8) must run, not be skipped.
           echo "VMA_REQUIRE_SRT=1" >> "$GITHUB_ENV"
+      - name: WebRTC elements present (remote guests, ADR 0019)
+        shell: bash
+        run: |
+          for e in webrtcbin nicesrc nicesink dtlssrtpenc dtlssrtpdec rtpvp8pay rtpvp8depay \
+              vp8enc vp8dec rtpopuspay rtpopusdepay opusenc opusdec rtph264depay; do
+            gst-inspect-1.0 --exists "$e" && echo "$e: ok" || { echo "$e: missing"; exit 1; }
+          done
       - name: Decoders with alpha present (WebM alpha, ProRes, QuickTime Animation, PNG)
         shell: bash
         run: |
