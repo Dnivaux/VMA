@@ -115,7 +115,7 @@ détection d'actions.
 | G5 | API compat (fonctions PTZ vérifiées dans la doc) et native ; Companion les pilote | CI + checklist |
 | G6 | Invité WHIP : image et son reçus en input, synchro ≤ 1 image (flash + bip depuis un client de test), perte et retour du réseau → signal perdu puis repris | CI (client GStreamer local) |
 | G7 | Retour WHEP : l'invité reçoit le Program et un *mix-minus* sans sa propre voix (corrélation mesurée) | CI |
-| G8 | Lien d'invitation : jeton à usage unique, révocation immédiate, jamais écrit en clair (journal, logs, état, projet) | CI |
+| G8 | Lien d'invitation : un jeton par invité, une session à la fois (reconnexion permise jusqu'à la révocation, ADR 0019 question B), révocation immédiate, jamais écrit en clair (journal, logs, état, projet) | CI |
 | G9 | Automate : l'origine est journalisée ; un geste de l'opérateur le coupe pour la durée réglée ; un automate qui tombe ne touche pas VMA | CI |
 | G10 | Réalisateur au son : sur 3 voix enregistrées, le bon plan à l'antenne ≥ 90 % du temps parlé, aucun plan plus court que le minimum | CI (sons de test) |
 | G11 | Soak 20 min par sous-phase : 0 image manquée, 0 répétée (7A : rappels de préréglages toutes les 10 s ; 7B : 2 invités + retour ; 7C : réalisateur au son actif) | machine de dev |

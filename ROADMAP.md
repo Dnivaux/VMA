@@ -354,7 +354,7 @@ Spec et plan **validés le 2026-11-11** : [`phase-6.md`](docs/specs/phase-6.md) 
 | `io-gst` `outputs::tests::a_delayed_input_is_back_in_sync` instable en local | Vu le 2026-11-13 : 1 échec sur 6 passages, avec et sans les changements de l'étape 8 (antérieur). **Non reproduit** ensuite : 16 passages sur 16 réussis, le test lancé seul ; l'échec venait sans doute de la charge des autres tests (c'est un test de temps réel, relancé jusqu'à 2 fois en CI). « `repeated` 379 sur 380 » n'était pas un indice : une source 25p dans un maître 50p montre chaque image deux fois. Cause de l'échec isolé non trouvée |
 | ~~`cargo test -p vma-io-gst --lib record` se bloque~~ **expliqué et levé le 2026-11-13** | Vu le 2026-11-12 (20 h à 100 % d'un cœur), antérieur à la Phase 6, propre à `cargo test`, qui fait tourner les tests d'un binaire dans **un seul processus**. Piles relevées au débogueur : un test crée son moteur (Vulkan : le pilote NVIDIA s'initialise sous son verrou, puis demande celui du chargeur dynamique) pendant qu'un autre charge pour la première fois le plugin NVENC (`dlopen` tient le verrou du chargeur et lance l'initialisation du même pilote, qui attend en boucle le verrou du pilote) : **interblocage dans le pilote, pas dans VMA**, et tous les autres threads attendent derrière le chargeur. Les tests font maintenant ces deux initialisations une fois, l'une après l'autre, avant de continuer (`pipeline::tests::init` ; rien à faire sous nextest, un processus par test) : les 14 tests « record » finissent en 10 s dans un processus (3 passages), 14 / 14 en séquentiel (`--test-threads=1`). En parallèle dans un même processus, `sync_test_recording_has_its_beeps_on_its_flashes` perd des images sous la charge des 13 autres : c'est un test de temps réel, fait pour tourner seul (groupe nextest). **L'application n'est pas exposée** : elle crée son device GPU avant de démarrer `vma-io`, qui seul charge des plugins (ordre noté dans `app/src/main.rs`). Les tests d'intégration d'`io-gst` ne se bloquaient pas (`--test runtime`, 3 passages). nextest reste l'outil du projet et de la CI |
 
-## Phase 7 — Caméras PTZ, invités à distance, automatisation · *spec validée (2026-11-19), 7A : arrêt pour revue ; 7B.1 : ADR 0019 à valider*
+## Phase 7 — Caméras PTZ, invités à distance, automatisation · *spec validée (2026-11-19), 7A : arrêt pour revue ; 7B en cours*
 Demandée par le mainteneur le 2026-11-19 (hors MVP au BRIEF). Spec et plan :
 [`phase-7.md`](docs/specs/phase-7.md) : trois sous-phases revues séparément, **7A PTZ par
 VISCA over IP → 7B invités WebRTC par WHIP / WHEP → 7C automatisation par plugins**,
@@ -390,5 +390,9 @@ vraie caméra et le module Companion restent pour la fin).
 
 | Étape | Contenu | Statut |
 |---|---|---|
-| 7B.1 | Q6–Q8 (tranchées, spec § 7) ; essai `webrtcbin` derrière notre signalisation, contre Chromium et GStreamer ([`tests/trials/webrtc-whip-whep/`](tests/trials/webrtc-whip-whep/)) ; [ADR 0019](docs/adr/0019-invites-webrtc.md) **proposé**, questions A–C | attente de validation |
-| 7B.2–6 | Input invité (WHIP), page de l'invité, retour (WHEP + *mix-minus*), liens, UI, soak, **revue** (G6–G8, G11) | — |
+| 7B.1 | Q6–Q8 (tranchées, spec § 7) ; essai `webrtcbin` derrière notre signalisation, contre Chromium et GStreamer ([`tests/trials/webrtc-whip-whep/`](tests/trials/webrtc-whip-whep/)) ; [ADR 0019](docs/adr/0019-invites-webrtc.md) accepté (questions A–C : les recommandations) | ✅ |
+| 7B.2 | `io-gst` : pipeline d'invité (`webrtcbin`, négociation, décodage → images calées sur les ticks et son daté), client WHIP de test ; synchro (flash + bip), perte et retour du réseau (G6) | — |
+| 7B.3 | Moteur et serveur des invités : `InputSpec::Guest`, liens (jeton `Secret`, une session à la fois, révocation), écouteur HTTPS à part (auto-signé ou fourni), routes WHIP (G8) | — |
+| 7B.4 | Retour : WHEP, Program 1280×720 encodé une fois, *mix-minus* par invité (amendement ADR 0007) (G7) | — |
+| 7B.5 | Page de l'invité (embarquée), UI (liens, état, révocation), projet, API native | — |
+| 7B.6 | Soak 20 min (2 invités + retour, G11) ; checklist sur vrais appareils ; **revue** | — |

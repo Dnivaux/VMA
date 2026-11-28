@@ -1,6 +1,7 @@
 # ADR 0019 — Invités à distance (WebRTC, WHIP / WHEP)
 
-- **Statut** : **proposé** le 2026-11-28, en attente de validation (questions A–C en fin)
+- **Statut** : **accepté** le 2026-11-28 (le mainteneur a retenu les trois recommandations des
+  questions A–C)
 - **Date** : 2026-11-28
 - **Contexte** : [`phase-7.md`](../specs/phase-7.md) (7B, décisions Q6–Q8, critères G6–G8,
   G11) ; ADR 0004 (`vma-io`, GStreamer lié dynamiquement), ADR 0007 (audio), ADR 0012 (API),
@@ -116,7 +117,7 @@ Trois défauts trouvés pendant l'essai, qui fixent le code de négociation :
   si un lien existe, ne sert que les routes des invités, et chaque requête demande un jeton
   valide.
 
-## Questions au mainteneur (recommandation en premier)
+## Questions au mainteneur (tranchées le 2026-11-28 : la recommandation, chaque fois)
 - **A — HTTPS sur le réseau local.** **Recommandé** : VMA génère un certificat auto-signé
   (l'invité accepte un avertissement une fois), et l'opérateur peut en fournir un vrai à la
   place. Alternative : seulement un certificat fourni par l'opérateur. C'est plus propre,
