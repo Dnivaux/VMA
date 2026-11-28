@@ -1,0 +1,53 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Essai WHIP / WHEP</title>
+<video id="ret" autoplay muted playsinline></video><audio id="snd" autoplay></audio>
+<script>
+async function gather(pc) {
+  if (pc.iceGatheringState === 'complete') return;
+  await new Promise(r => pc.addEventListener('icegatheringstatechange', () => {
+    if (pc.iceGatheringState === 'complete') r();
+  }));
+}
+function report(o) { return fetch('/report', { method: 'POST', body: JSON.stringify(o) }); }
+async function negotiate(pc, url) {
+  await pc.setLocalDescription(await pc.createOffer());
+  await gather(pc);
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: pc.localDescription.sdp });
+  if (r.status !== 201) throw new Error(url + ' ' + r.status + ' ' + await r.text());
+  const sdp = await r.text();
+  await pc.setRemoteDescription({ type: 'answer', sdp });
+  return sdp;
+}
+(async () => {
+  try {
+    const t0 = performance.now();
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720, frameRate: 50 }, audio: true });
+    const pc = new RTCPeerConnection();
+    for (const t of stream.getTracks()) pc.addTransceiver(t, { direction: 'sendonly' });
+    const whipAnswer = await negotiate(pc, '/whip');
+    const pc2 = new RTCPeerConnection();
+    pc2.addTransceiver('video', { direction: 'recvonly' });
+    pc2.addTransceiver('audio', { direction: 'recvonly' });
+    pc2.ontrack = e => { const ms = new MediaStream([e.track]); if (e.track.kind === 'video') document.getElementById('ret').srcObject = ms; else document.getElementById('snd').srcObject = ms; };
+    const whepAnswer = await negotiate(pc2, '/whep');
+    report({ negotiated_ms: Math.round(performance.now() - t0),
+             whip_codecs: whipAnswer.split('\n').filter(l => l.startsWith('a=rtpmap')).join(' | '),
+             whep_codecs: whepAnswer.split('\n').filter(l => l.startsWith('a=rtpmap')).join(' | ') });
+    setInterval(async () => {
+      const o = { state: [pc.connectionState, pc2.connectionState] };
+      const codecs = {};
+      (await pc.getStats()).forEach(s => { if (s.type === 'codec') codecs[s.id] = s.mimeType; });
+      (await pc.getStats()).forEach(s => {
+        if (s.type === 'outbound-rtp') o['out_' + s.kind] = { codec: codecs[s.codecId], frames: s.framesEncoded, fps: s.framesPerSecond, w: s.frameWidth, packets: s.packetsSent, limit: s.qualityLimitationReason };
+      });
+      const c2 = {};
+      (await pc2.getStats()).forEach(s => { if (s.type === 'codec') c2[s.id] = s.mimeType; });
+      (await pc2.getStats()).forEach(s => {
+        if (s.type === 'inbound-rtp') o['in_' + s.kind] = { codec: c2[s.codecId], frames: s.framesDecoded, fps: s.framesPerSecond, lost: s.packetsLost, packets: s.packetsReceived, jb_ms: s.jitterBufferEmittedCount ? Math.round(1000 * s.jitterBufferDelay / s.jitterBufferEmittedCount) : null, energy: s.totalAudioEnergy };
+      });
+      report(o);
+    }, 2000);
+  } catch (e) { report({ error: String(e) }); }
+})();
+</script>

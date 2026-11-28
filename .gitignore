@@ -2,3 +2,5 @@
 *.actual.png
 *.diff.png
 /logs
+/tests/trials/*/target
+/tests/trials/*/Cargo.lock
