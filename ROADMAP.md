@@ -372,7 +372,8 @@ Soak G11 de 20 min ✅ le 2026-11-28 ([rapport](tests/soak/reports/2026-11-28-ph
 0 image manquée ou répétée sur 60 003 ticks, 120 cycles, 120 rappels sur 120, 120 retenus sur
 120, 0 en trop, caméra jamais injoignable. Son premier essai avait trouvé un défaut, corrigé
 (`a359965`) : un rappel retenu restait bloqué une fois la caméra sortie de l'antenne ; il part
-désormais à ce moment, une fois (décision du mainteneur, ADR 0018 § 7).
+désormais à ce moment, une fois (décision du mainteneur, ADR 0018 § 7). CI verte Ubuntu + Windows
+([run 46133529224](https://github.com/Dnivaux/VMA/actions/runs/46133529224), `c6b73f4`).
 
 | Étape | Contenu | Statut |
 |---|---|---|
