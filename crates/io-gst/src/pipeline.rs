@@ -179,7 +179,7 @@ pub(crate) enum Media {
     /// A remote guest (ADR 0019): opened when an offer waits at its door, by `webrtcbin`.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "opened by the engine from 7B.3")
+        allow(dead_code, reason = "opened by the engine from 7B.3")
     )]
     Guest(vma_engine::GuestDoor),
 }
@@ -296,7 +296,7 @@ impl Recipe {
     /// calls (an offer at its door), at once ([`Self::ready`]).
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "opened by the engine from 7B.3")
+        allow(dead_code, reason = "opened by the engine from 7B.3")
     )]
     pub(crate) fn guest(door: vma_engine::GuestDoor, ticks: TickGrid) -> Self {
         Self {
