@@ -354,7 +354,7 @@ Spec et plan **validés le 2026-11-11** : [`phase-6.md`](docs/specs/phase-6.md) 
 | `io-gst` `outputs::tests::a_delayed_input_is_back_in_sync` instable en local | Vu le 2026-11-13 : 1 échec sur 6 passages, avec et sans les changements de l'étape 8 (antérieur). **Non reproduit** ensuite : 16 passages sur 16 réussis, le test lancé seul ; l'échec venait sans doute de la charge des autres tests (c'est un test de temps réel, relancé jusqu'à 2 fois en CI). « `repeated` 379 sur 380 » n'était pas un indice : une source 25p dans un maître 50p montre chaque image deux fois. Cause de l'échec isolé non trouvée |
 | ~~`cargo test -p vma-io-gst --lib record` se bloque~~ **expliqué et levé le 2026-11-13** | Vu le 2026-11-12 (20 h à 100 % d'un cœur), antérieur à la Phase 6, propre à `cargo test`, qui fait tourner les tests d'un binaire dans **un seul processus**. Piles relevées au débogueur : un test crée son moteur (Vulkan : le pilote NVIDIA s'initialise sous son verrou, puis demande celui du chargeur dynamique) pendant qu'un autre charge pour la première fois le plugin NVENC (`dlopen` tient le verrou du chargeur et lance l'initialisation du même pilote, qui attend en boucle le verrou du pilote) : **interblocage dans le pilote, pas dans VMA**, et tous les autres threads attendent derrière le chargeur. Les tests font maintenant ces deux initialisations une fois, l'une après l'autre, avant de continuer (`pipeline::tests::init` ; rien à faire sous nextest, un processus par test) : les 14 tests « record » finissent en 10 s dans un processus (3 passages), 14 / 14 en séquentiel (`--test-threads=1`). En parallèle dans un même processus, `sync_test_recording_has_its_beeps_on_its_flashes` perd des images sous la charge des 13 autres : c'est un test de temps réel, fait pour tourner seul (groupe nextest). **L'application n'est pas exposée** : elle crée son device GPU avant de démarrer `vma-io`, qui seul charge des plugins (ordre noté dans `app/src/main.rs`). Les tests d'intégration d'`io-gst` ne se bloquaient pas (`--test runtime`, 3 passages). nextest reste l'outil du projet et de la CI |
 
-## Phase 7 — Caméras PTZ, invités à distance, automatisation · *spec validée (2026-11-19), 7A en cours*
+## Phase 7 — Caméras PTZ, invités à distance, automatisation · *spec validée (2026-11-19), 7A : arrêt pour revue*
 Demandée par le mainteneur le 2026-11-19 (hors MVP au BRIEF). Spec et plan :
 [`phase-7.md`](docs/specs/phase-7.md) : trois sous-phases revues séparément, **7A PTZ par
 VISCA over IP → 7B invités WebRTC par WHIP / WHEP → 7C automatisation par plugins**,
@@ -366,7 +366,13 @@ la spec).
 CI verte Ubuntu + Windows sur 7A.1–7A.5 ([run 44615219234](https://github.com/Dnivaux/VMA/actions/runs/44615219234), `7ef57c8`).
 Écart connu avec la référence : hors Preview et Program, son input virtuel montre une image
 fixe, celui de VMA l'image vivante de la caméra (ADR 0018) : gardé par le mainteneur le
-2026-11-19. Soak 7A.6 : demain (fenêtre réelle, accord du mainteneur).
+2026-11-19.
+
+Soak G11 de 20 min ✅ le 2026-11-28 ([rapport](tests/soak/reports/2026-11-28-phase7a-g11-linux.md)) :
+0 image manquée ou répétée sur 60 003 ticks, 120 cycles, 120 rappels sur 120, 120 retenus sur
+120, 0 en trop, caméra jamais injoignable. Son premier essai avait trouvé un défaut, corrigé
+(`a359965`) : un rappel retenu restait bloqué une fois la caméra sortie de l'antenne ; il part
+désormais à ce moment, une fois (décision du mainteneur, ADR 0018 § 7).
 
 | Étape | Contenu | Statut |
 |---|---|---|
@@ -375,4 +381,4 @@ fixe, celui de VMA l'image vivante de la caméra (ADR 0018) : gardé par le main
 | 7A.3 | Commandes, état, projet ; inputs virtuels (G3 ; G2 de bout en bout, `io-gst` `tests/ptz.rs`) | ✅ |
 | 7A.4 | UI PTZ (G4) : réglages de l'input (adresse, pavé maintenu, vitesse, zoom, mise au point, 16 préréglages, inputs virtuels), confirmation sous la Preview, état sur la tranche | ✅ |
 | 7A.5 | API native (JSON) et compat (22 fonctions PTZ de la référence) (G5 ; Companion : checklist à la fin) | ✅ |
-| 7A.6 | Soak 20 min (G11) ; checklist sur vraie caméra à la fin, avec la partenaire ; **revue** | en cours |
+| 7A.6 | Soak 20 min (G11) ✅ ; checklist sur vraie caméra à la fin, avec la partenaire ; **revue** | arrêt pour revue |
