@@ -206,6 +206,17 @@ pub(crate) fn pipeline(
         .property("latency", LATENCY_MS)
         .build()
         .map_err(|e| format!("webrtcbin: {e}"))?;
+    // The jitter buffer dates each packet by its RTP time, mapped once (`none`). By default
+    // (`slave`) it keeps correcting that mapping from the arrival times: the sound came
+    // 35 ms after its picture and slid by 0.6 ms a second (G6, 2026-11-28), like SRT before
+    // `ignore-pcr`. A sender's clock that drifts is absorbed by the sound's rate (ADR 0007).
+    match webrtc
+        .downcast_ref::<gst::Bin>()
+        .and_then(|b| b.by_name("rtpbin"))
+    {
+        Some(rtpbin) => rtpbin.set_property_from_str("buffer-mode", "none"),
+        None => tracing::warn!("webrtcbin without rtpbin: the guest's times may slide"),
+    }
     for pick in &picks {
         webrtc.emit_by_name::<gst_webrtc::WebRTCRTPTransceiver>(
             "add-transceiver",

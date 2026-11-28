@@ -1512,6 +1512,22 @@ mod tests {
         setup: &dyn Fn(vma_core::InputId) -> Vec<Command>,
         midway: &dyn Fn(vma_core::InputId) -> Vec<Command>,
     ) -> (crate::SyncSnapshot, PathBuf, PathBuf) {
+        program_recording_connected(name, master, spec, seconds, setup, midway, &|_, _| {
+            Box::new(())
+        })
+    }
+
+    /// [`program_recording`]; `connect` is called once the input is added (a guest calls
+    /// then), what it returns kept until the recording is read.
+    fn program_recording_connected(
+        name: &str,
+        master: FrameRate,
+        spec: vma_engine::InputSpec,
+        seconds: u64,
+        setup: &dyn Fn(vma_core::InputId) -> Vec<Command>,
+        midway: &dyn Fn(vma_core::InputId) -> Vec<Command>,
+        connect: &dyn Fn(&RenderEngine, vma_core::InputId) -> Box<dyn std::any::Any>,
+    ) -> (crate::SyncSnapshot, PathBuf, PathBuf) {
         let (mut engine, _device) = spawn_engine_with(EngineConfig {
             rate: master,
             stream_clock: Some(crate::stream_clock()),
@@ -1526,6 +1542,23 @@ mod tests {
                 name: None,
             },
         );
+        // `send` does not wait for the command to be applied.
+        let added = (0..500)
+            .find_map(|_| {
+                let found = state
+                    .load()
+                    .inputs
+                    .iter()
+                    .rev()
+                    .find(|i| i.spec == spec)
+                    .map(|i| i.id);
+                if found.is_none() {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                found
+            })
+            .unwrap();
+        let _connected = connect(&engine, added);
         let end = Instant::now() + Duration::from_secs(10);
         let input = loop {
             let live = state.load().inputs.iter().find_map(|i| {
@@ -1968,6 +2001,50 @@ mod tests {
             sync.worst_ns().unwrap() < video_pts_ns(master, 1) as i64,
             "{sync:?}"
         );
+    }
+
+    /// G6 (ADR 0019): a guest sending the sync test by WHIP (VP8 + Opus, 25p, through its
+    /// door): its pictures and sound reach a recording of the Program in sync, to a frame.
+    #[test]
+    #[cfg_attr(
+        windows,
+        ignore = "Windows CI (WARP, 2 cores) repeats every other tick with an input feed: gaps in the recording"
+    )]
+    fn a_guest_is_in_sync_to_a_frame() {
+        let master = FrameRate::FPS_50;
+        let token = vma_engine::new_guest_token().unwrap();
+        let sync = sync_snapshot_of(program_recording_connected(
+            "g6",
+            master,
+            vma_engine::InputSpec::Guest { token },
+            10,
+            &|_| Vec::new(),
+            &|_| Vec::new(),
+            &|engine, input| {
+                let door = engine.guest_doors().door(input);
+                let client =
+                    crate::whip_client::WhipClient::sync_test(FrameRate::FPS_25, |offer| {
+                        door.offer(offer, Duration::from_secs(15))
+                            .map(|(_, answer)| answer)
+                            .map_err(|e| e.to_string())
+                    })
+                    .unwrap();
+                Box::new(client)
+            },
+        ));
+        eprintln!("{sync:?}");
+        assert!(sync.flashes >= 8, "{sync:?}");
+        assert!(
+            sync.worst_ns().unwrap() < video_pts_ns(master, 1) as i64,
+            "{sync:?}"
+        );
+    }
+
+    fn sync_snapshot_of(
+        (sync, dir, _): (crate::SyncSnapshot, PathBuf, PathBuf),
+    ) -> crate::SyncSnapshot {
+        let _ = std::fs::remove_dir_all(dir);
+        sync
     }
 
     /// C9: an SRT input listening waits for its caller as long as it takes; a wrong passphrase

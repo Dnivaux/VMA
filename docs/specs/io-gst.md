@@ -805,8 +805,18 @@ NDI® est une marque déposée de Vizrt NDI AB. ADR 0008.
   - plus d'image (le chien de garde commun, 0,5 s au moins).
 
   Le guichet reprend alors l'offre suivante.
+- **Synchro** (G6, 2026-11-28) :
+  - le tampon de gigue date chaque paquet par son temps RTP, recalé une seule fois
+    (`rtpbin` en `buffer-mode=none`). Par défaut (`slave`), il recorrigeait ce recalage
+    d'après les heures d'arrivée : le son arrivait 35 ms après l'image et glissait de
+    0,6 ms par seconde, comme SRT avant `ignore-pcr` ;
+  - l'image et le son sont alignés par les rapports RTCP de l'émetteur (`handle-sync`).
+    Ceux de Chromium le sont tels quels. Le client de test envoie les siens avec
+    `rtcp-sync-send-time=false` ; sans ce réglage, ils n'étaient jamais appariés, et chaque
+    session gardait l'écart de son premier paquet (4 à 37 ms).
 - **Client WHIP de test** (`whip_client`, public, pour les tests et les soaks ; pas dans
-  l'application) : n'importe quelle source `gst-launch`, encodée en VP8 et Opus.
+  l'application) : n'importe quelle source `gst-launch`, encodée en VP8 et Opus, ou la mire
+  de synchro (`WhipClient::sync_test`, flash et bip).
 
 ### Critères (étape 7B.2)
 | Critère | Test | Statut |
@@ -817,4 +827,4 @@ NDI® est une marque déposée de Vizrt NDI AB. ADR 0008.
 | **G6** : réseau coupé (sans `DELETE`) → perdu sur silence ; l'invité rappelle → répondu tout de suite (0,43 s sur la machine de dev), images reparties | `guest::tests::a_guest_that_drops_is_lost_then_comes_back` | CI |
 | `DELETE` → perdu en moins de 200 ms ; offre refusée par le guichet, puis invité suivant accepté | `guest::tests::{a_guest_that_leaves_is_lost_at_once, an_offer_without_our_codecs_is_refused_through_the_door}` | CI |
 | Guichet : une session à la fois, refus, délai, fermeture | `engine` `guest::tests::*` | CI |
-| Synchro image / son de bout en bout (flash + bip) | étape 7B.3 (moteur) | — |
+| **G6** : synchro image / son de bout en bout (flash + bip), voir [`guests.md`](guests.md) | `outputs::tests::a_guest_is_in_sync_to_a_frame` | CI (Linux) |

@@ -109,8 +109,10 @@ Trois défauts trouvés pendant l'essai, qui fixent le code de négociation :
 - Chaque invité ajoute une vingtaine de threads GStreamer (`webrtcbin`, libnice, DTLS) et
   environ 0,4 cœur de décodage logiciel en 720p50. Rien de tout cela n'est dans le thread de
   rendu : celui-ci ne voit que des images NV12 déjà décodées, comme pour une capture.
-- La synchro image / son d'un invité (G6) et la latence de bout en bout n'ont pas été
-  mesurées par l'essai. Le critère G6 le fera, avec flash et bip depuis le client de test.
+- La synchro image / son d'un invité (G6) n'avait pas été mesurée par l'essai. Elle l'est
+  depuis le 2026-11-28 (flash et bip depuis le client de test) : de 0 à 1,8 ms. Il a fallu
+  passer le tampon de gigue en `buffer-mode=none` (`io-gst.md` § « Phase 7B »). La latence
+  de bout en bout reste à mesurer.
 - Les navigateurs mobiles (Safari iOS surtout) et le certificat auto-signé sont à vérifier
   sur de vrais appareils, à la checklist de fin de 7B.
 - Le serveur des invités est le premier port de VMA ouvert sur le réseau. Il n'écoute que

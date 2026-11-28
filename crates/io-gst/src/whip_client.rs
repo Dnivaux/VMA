@@ -25,6 +25,8 @@ const GATHERING: Duration = Duration::from_secs(10);
 /// network drops).
 #[derive(Debug)]
 pub struct WhipClient {
+    /// The sync test's generator, stopped before the pipeline.
+    generator: Option<crate::sync_source::Generator>,
     pipeline: gst::Pipeline,
 }
 
@@ -39,6 +41,49 @@ impl WhipClient {
         video: &str,
         audio: Option<&str>,
         post: impl FnOnce(String) -> Result<String, String>,
+    ) -> Result<Self, IoError> {
+        Self::start_with(video, audio, post, |_| Ok(None))
+    }
+
+    /// Sends the sync test (a white picture and a 1 kHz beep of 100 ms at the same instant,
+    /// once per second, like [`InputSpec::SyncSource`](vma_engine::InputSpec)) at `rate`,
+    /// 640×360: what the lip sync of a guest is measured with (G6).
+    pub fn sync_test(
+        rate: vma_core::FrameRate,
+        post: impl FnOnce(String) -> Result<String, String>,
+    ) -> Result<Self, IoError> {
+        let spec = crate::sync_source::SyncSpec {
+            rate,
+            sample_rate: 48_000,
+            drift_ppm: 0,
+            audio_lead_ms: 0,
+            size: (640, 360),
+        };
+        let video = format!(
+            "appsrc name=vma_video is-live=true format=time \
+             caps=video/x-raw,format=NV12,width=640,height=360,framerate={}/{}",
+            rate.num(),
+            rate.den()
+        );
+        let audio = "appsrc name=vma_audio is-live=true format=time \
+             caps=audio/x-raw,format=F32LE,rate=48000,channels=1,layout=interleaved";
+        Self::start_with(&video, Some(audio), post, move |pipeline| {
+            let appsrc = |name: &str| {
+                pipeline
+                    .by_name(name)
+                    .and_then(|e| e.downcast::<gstreamer_app::AppSrc>().ok())
+                    .ok_or_else(|| error(format!("no {name}")))
+            };
+            crate::sync_source::start(pipeline, appsrc("vma_video")?, appsrc("vma_audio")?, spec)
+                .map(Some)
+        })
+    }
+
+    fn start_with(
+        video: &str,
+        audio: Option<&str>,
+        post: impl FnOnce(String) -> Result<String, String>,
+        generate: impl FnOnce(&gst::Pipeline) -> Result<Option<crate::sync_source::Generator>, IoError>,
     ) -> Result<Self, IoError> {
         let mut description = format!(
             "webrtcbin name=w bundle-policy=max-bundle \
@@ -56,11 +101,26 @@ impl WhipClient {
             .map_err(error)?
             .downcast::<gst::Pipeline>()
             .map_err(|_| error("not a pipeline"))?;
-        let client = Self { pipeline };
+        // Dated like VMA's own sources: the generator counts on the shared clock.
+        pipeline.use_clock(Some(&crate::clock::master_clock()));
+        let mut client = Self {
+            generator: None,
+            pipeline,
+        };
         let webrtc = client
             .pipeline
             .by_name("w")
             .ok_or_else(|| error("no webrtcbin"))?;
+        // Its sender reports dated by the RTP time of the last packet sent, not by the moment
+        // they leave: with the latter, the receiver never matched audio and video (no
+        // `handle-sync`: each stream kept the offset of its first packet, 4 to 37 ms from one
+        // session to the next, 2026-11-28). A browser's reports are matched as they are.
+        if let Some(rtpbin) = webrtc
+            .downcast_ref::<gst::Bin>()
+            .and_then(|b| b.by_name("rtpbin"))
+        {
+            rtpbin.set_property("rtcp-sync-send-time", false);
+        }
         for pad in webrtc.sink_pads() {
             let transceiver = pad.property::<gst_webrtc::WebRTCRTPTransceiver>("transceiver");
             transceiver.set_property(
@@ -72,6 +132,7 @@ impl WhipClient {
             .pipeline
             .set_state(gst::State::Playing)
             .map_err(error)?;
+        client.generator = generate(&client.pipeline)?;
 
         let promise = gst::Promise::new();
         webrtc.emit_by_name::<()>("create-offer", &[&None::<gst::Structure>, &promise]);
@@ -118,6 +179,8 @@ fn reply(promise: &gst::Promise) -> Result<Option<gst::Structure>, IoError> {
 
 impl Drop for WhipClient {
     fn drop(&mut self) {
+        // The generator pushes into the pipeline: stopped first.
+        self.generator = None;
         let _ = self.pipeline.set_state(gst::State::Null);
     }
 }
