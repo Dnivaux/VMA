@@ -272,6 +272,8 @@ struct Rig {
     feeds: TestFeeds,
     launcher: FakeLauncher,
     lost: Vec<HtmlEvent>,
+    /// When each of `lost` was reported (the tick's time, not when the test looked).
+    lost_at: Vec<Instant>,
     /// The master's ticks (the fake paints on its own clock, it only counts them).
     tick: crossbeam_channel::Sender<u64>,
 }
@@ -297,6 +299,7 @@ impl Rig {
             feeds,
             launcher,
             lost: Vec::new(),
+            lost_at: Vec::new(),
             tick,
         }
     }
@@ -314,8 +317,12 @@ impl Rig {
         let deadline = Instant::now() + Duration::from_secs(5);
         while !done(self) {
             assert!(Instant::now() < deadline, "timed out waiting for: {what}");
-            let lost = &mut self.lost;
-            self.host.tick(Instant::now(), &mut |e| lost.push(e));
+            let (lost, lost_at) = (&mut self.lost, &mut self.lost_at);
+            let now = Instant::now();
+            self.host.tick(now, &mut |e| {
+                lost.push(e);
+                lost_at.push(now);
+            });
             std::thread::sleep(Duration::from_millis(2));
         }
     }
@@ -408,7 +415,14 @@ fn a_crashed_page_is_lost_then_reloaded_with_a_new_feed() {
     rig.launcher.script.crash.lock().unwrap().push(1);
     rig.until("input 1 lost", |r| !r.lost_reasons(1).is_empty());
     assert!(rig.lost_reasons(1)[0].contains("processus de rendu"));
-    let lost_at = Instant::now();
+    // Dated when the host reported it: the test only looks after its sleep (15.6 ms on
+    // Windows), which made the reload look early (CI, 2026-11-28).
+    let first = rig
+        .lost
+        .iter()
+        .position(|HtmlEvent::Lost { input, .. }| *input == InputId(1))
+        .unwrap();
+    let lost_at = rig.lost_at[first];
     let after = rig.feeds.count(InputId(1));
     rig.until("input 1 shows pictures again", |r| {
         r.feeds.count(InputId(1)) > after + 5

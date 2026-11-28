@@ -44,7 +44,7 @@ jobs:
       - name: Install GStreamer development files
         run: |
           sudo apt-get -o Acquire::Retries=5 update
-          sudo apt-get -o Acquire::Retries=5 install -y libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+          sudo apt-get -o Acquire::Retries=5 install -y libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.95"
@@ -75,7 +75,7 @@ jobs:
           sudo apt-get -o Acquire::Retries=5 update
           sudo apt-get -o Acquire::Retries=5 install -y mesa-vulkan-drivers libvulkan1 vulkan-tools \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
             gstreamer1.0-libav gstreamer1.0-tools gstreamer1.0-nice libopenh264-dev
       - name: Install GStreamer (Windows)
@@ -249,7 +249,7 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=5 update
           sudo apt-get -o Acquire::Retries=5 install -y mesa-vulkan-drivers libvulkan1 \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev gstreamer1.0-plugins-base
       - name: HTML input in overlay with the real engine and vma-html, D5 (Linux)
         if: always() && runner.os == 'Linux'
         env:
