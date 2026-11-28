@@ -19,6 +19,8 @@ pub struct PlanInput {
     /// their sound); otherwise at the latency of its ring (ADR 0007 § 3): a sound-only input,
     /// and an HTML page, whose sound goes on while its picture does not change.
     pub video: bool,
+    /// A remote guest: it gets a mix-minus, the Master without its own sound (ADR 0019).
+    pub guest: bool,
 }
 
 /// The audio settings, as of state `version`.
@@ -73,6 +75,7 @@ impl AudioPlan {
                 id,
                 audio: a,
                 video,
+                guest,
             }) = entry
             else {
                 continue;
@@ -81,6 +84,7 @@ impl AudioPlan {
                 | (u64::from(a.solo) << 1)
                 | (u64::from(a.follow_video) << 2)
                 | (u64::from(*video) << 6)
+                | (u64::from(*guest) << 7)
                 | a.sends
                     .iter()
                     .enumerate()
@@ -126,6 +130,7 @@ impl AudioPlan {
                     delay_ms: (first >> 32) as u32,
                 },
                 video: (flags >> 6) & 1 == 1,
+                guest: (flags >> 7) & 1 == 1,
             });
         }
         plan
@@ -199,6 +204,7 @@ mod tests {
             *entry = Some(PlanInput {
                 id: InputId(n.wrapping_mul(7).wrapping_add(k) % (u32::MAX - 1)),
                 video: !k.is_multiple_of(4),
+                guest: k.is_multiple_of(3),
                 audio: InputAudio {
                     gain: if k.is_multiple_of(5) {
                         Db::SILENT

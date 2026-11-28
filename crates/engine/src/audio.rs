@@ -28,8 +28,8 @@ use std::thread::JoinHandle;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TrySendError};
 use vma_audio::{
-    BusParams, CHANNELS, InputReader, MAX_BLOCK, MeterReading, MixMeters, MixParams, Mixer,
-    RING_FRAMES, RingReader, RingWriter, StripInput, StripParams, equal_power, ring,
+    BusParams, CHANNELS, InputReader, MAX_BLOCK, MAX_MINUS, MeterReading, MixMeters, MixParams,
+    Mixer, RING_FRAMES, RingReader, RingWriter, StripInput, StripParams, equal_power, ring,
 };
 use vma_core::{AudioBus, FrameRate, InputId};
 
@@ -414,6 +414,9 @@ pub(crate) struct AudioMix {
     params: AudioPlan,
     mixer: Mixer,
     buses: [RingWriter; 3],
+    /// The guests' mix-minus (ADR 0007 amendment of 2026-11-28), and the guest each is for.
+    minus: [RingWriter; MAX_MINUS],
+    minus_of: Arc<[AtomicU32; MAX_MINUS]>,
     /// What the headphones hear, by output sample index like the buses (played by `vma-io`).
     headphones: RingWriter,
     /// The Master again, dated by the moment it goes with (ADR 0016, « Master de l'instant »):
@@ -449,6 +452,18 @@ pub struct BusReaders {
     pub master: RingReader,
     pub a: RingReader,
     pub b: RingReader,
+    /// The guests' mix-minus, written after the buses: the Master without one guest's sound.
+    pub minus: [RingReader; MAX_MINUS],
+    /// The guest of each mix-minus: its input id + 1, 0 for none.
+    pub minus_of: Arc<[AtomicU32; MAX_MINUS]>,
+}
+
+impl BusReaders {
+    /// The guest of mix-minus `i`, if any.
+    pub fn minus_of(&self, i: usize) -> Option<InputId> {
+        let id = self.minus_of.get(i)?.load(Ordering::Acquire);
+        id.checked_sub(1).map(InputId)
+    }
 }
 
 /// The ends of the mix that are not buses: what the headphones hear, by output sample index,
@@ -471,6 +486,12 @@ impl AudioMix {
         let (b_w, b) = ring(RING_FRAMES);
         let (headphones_w, headphones) = ring(RING_FRAMES);
         let (moment_w, moment) = ring(RING_FRAMES);
+        // `MAX_MINUS` (4) rings: a change of it shows here.
+        let [(w0, r0), (w1, r1), (w2, r2), (w3, r3)] =
+            std::array::from_fn::<_, MAX_MINUS, _>(|_| ring(RING_FRAMES));
+        let (minus_w, minus) = ([w0, w1, w2, w3], [r0, r1, r2, r3]);
+        let minus_of: Arc<[AtomicU32; MAX_MINUS]> =
+            Arc::new(std::array::from_fn(|_| AtomicU32::new(0)));
         let period_ns = u64::try_from(rate.frame_offset_nanos(1)).unwrap_or(20_000_000);
         let mix = Self {
             rate,
@@ -481,6 +502,8 @@ impl AudioMix {
             plan,
             mixer: Mixer::new(MAX_INPUTS + StingerSlot::COUNT),
             buses: [master_w, a_w, b_w],
+            minus: minus_w,
+            minus_of: Arc::clone(&minus_of),
             headphones: headphones_w,
             moment: moment_w,
             // As a sound-only input is read.
@@ -499,7 +522,13 @@ impl AudioMix {
         (
             mix,
             MixReaders {
-                buses: BusReaders { master, a, b },
+                buses: BusReaders {
+                    master,
+                    a,
+                    b,
+                    minus,
+                    minus_of,
+                },
                 headphones,
                 moment,
             },
@@ -741,17 +770,37 @@ impl AudioMix {
             })
         });
         let inputs = inputs.chain(stinger);
+        // The guests' mix-minus, in plan order: each the Master without its strip (no strip
+        // yet: the whole Master).
+        let mut minus = [None; MAX_MINUS];
+        let mut owners = [0u32; MAX_MINUS];
+        let guests = params.inputs.iter().flatten().filter(|p| p.guest);
+        for ((guest, of), owner) in guests.zip(&mut minus).zip(&mut owners) {
+            let slot = self.strips.iter().position(|s| {
+                s.as_ref()
+                    .is_some_and(|s| s.input == guest.id && s.unseen == 0)
+            });
+            *of = Some(slot.unwrap_or(usize::MAX));
+            *owner = guest.id.0.wrapping_add(1);
+        }
         let mix = MixParams {
             buses: params.buses.map(|b| BusParams {
                 gain_db: b.gain.get(),
                 mute: b.mute,
             }),
             solo_mode: params.solo_mode,
+            minus,
         };
         self.mixer.mix(frames, inputs, &mix);
         for bus in AudioBus::ALL {
             if let Some(writer) = self.buses.get_mut(bus.index()) {
                 writer.push(tick.tick_ns, self.mixer.bus(bus));
+            }
+        }
+        for (i, (writer, owner)) in self.minus.iter_mut().zip(owners).enumerate() {
+            writer.push(tick.tick_ns, self.mixer.minus(i));
+            if let Some(cell) = self.minus_of.get(i) {
+                cell.store(owner, Ordering::Release);
             }
         }
         self.headphones.push(tick.tick_ns, self.mixer.headphones());
@@ -944,6 +993,7 @@ mod tests {
                 id,
                 audio,
                 video: true,
+                guest: false,
             });
         }
         plan
@@ -1279,6 +1329,67 @@ mod tests {
         }
     }
 
+    /// ADR 0007 amendment (2026-11-28): a guest's mix-minus is the Master without its sound,
+    /// read like a bus and tagged with the guest; a guest without sound yet hears it all.
+    #[test]
+    fn a_guest_hears_the_master_without_itself() {
+        let rate = FrameRate::FPS_50;
+        let (writer, plan) = audio_plan_channel();
+        let (mut mix, MixReaders { buses, .. }) = AudioMix::new(rate, Arc::default(), plan);
+        let (guest, host, silent) = (InputId(3), InputId(5), InputId(9));
+        let mut rings = [(guest, 0.25f32), (host, 0.125)].map(|(id, level)| {
+            let (w, r) = ring(RING_FRAMES);
+            mix.attach(id, r);
+            (id, level, w)
+        });
+        let mut plan = plan_of(&[
+            (guest, default_audio()),
+            (host, default_audio()),
+            (silent, default_audio()),
+        ]);
+        for entry in plan.inputs.iter_mut().flatten() {
+            entry.guest = entry.id != host;
+        }
+        writer.publish(&plan);
+        for n in 0..120u64 {
+            let tick_ns = START + n * 20 * MS;
+            let mut tick = AudioTick::new(
+                n,
+                tick_ns + 40 * MS,
+                OnAir {
+                    from: Some(guest),
+                    to: None,
+                    mix: 0.0,
+                },
+            );
+            for (k, (id, level, w)) in rings.iter_mut().enumerate() {
+                w.push(tick_ns, &vec![*level; 2 * 960]);
+                tick.shown[k] = Some((*id, tick_ns));
+            }
+            mix.tick(&tick);
+        }
+        // Both on air (audio-follow-video): one follows the guest, the other is sent always.
+        let tail = |ring: &RingReader| {
+            let mut out = vec![0.0f32; 2 * 960];
+            ring.read(ring.written() as i64 - 960, &mut out);
+            out[out.len() - 1]
+        };
+        let master = tail(&buses.master);
+        assert_eq!(buses.minus_of(0), Some(guest));
+        assert_eq!(buses.minus_of(1), Some(silent));
+        assert_eq!(buses.minus_of(2), None);
+        let without_guest = tail(&buses.minus[0]);
+        assert!(
+            (master - without_guest - 0.25).abs() < 1e-4,
+            "{master} {without_guest}"
+        );
+        assert!(
+            (tail(&buses.minus[1]) - master).abs() < 1e-6,
+            "no sound: all of it"
+        );
+        assert_eq!(tail(&buses.minus[2]), 0.0);
+    }
+
     /// An input without sound settings (removed meanwhile) is not mixed; the meters of an
     /// input are found by its id once it has a strip.
     #[test]
@@ -1398,6 +1509,7 @@ mod tests {
                 id: InputId(4),
                 audio,
                 video: false,
+                guest: false,
             });
             writer.publish(&plan);
         };
@@ -1466,6 +1578,7 @@ mod tests {
                 ..mic
             },
             video: false,
+            guest: false,
         });
         writer.publish(&plan);
         for n in 400..520u64 {

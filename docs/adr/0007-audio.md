@@ -211,6 +211,27 @@ de l'input (« Son de la caméra », aucun par défaut).
   rendu. **Pas encore sur du vrai matériel** (pas de caméra sur la machine de dev) : checklist
   `phase6-replay.md`.
 
+## Amendement (2026-11-28) : les *mix-minus* des invités — découle de l'ADR 0019 (question C, **décidée par le mainteneur**)
+Un invité à distance entend le spectacle **sans sa propre voix** (sinon il s'entend en écho,
+avec le retard de l'aller-retour).
+- **Mixeur** (`vma_audio::Mixer`) : jusqu'à `MAX_MINUS` = 4 tampons de plus,
+  `MixParams::minus[i]` = la tranche de l'invité *i*.
+  - Chaque tranche envoyée au Master s'ajoute aussi, avec la même rampe, à **tous les
+    *mix-minus* sauf le sien**.
+  - Chaque *mix-minus* passe ensuite par le même fader, la même coupure et le même écrêtage
+    que le Master.
+  - C'est une **somme, pas une soustraction** : rien ne reste de la voix de l'invité si le
+    Master écrête.
+  - Pas de vumètre : ils ne servent qu'au retour.
+  - Un invité sans son encore (pas de tranche) entend tout le Master.
+- **Plan audio** : `PlanInput::guest`. `vma-audio` donne les *mix-minus* aux invités dans
+  l'ordre du plan, les écrit dans 4 anneaux de plus (après les bus, par indice d'échantillon
+  de sortie comme eux) et publie l'invité de chacun (`BusReaders::minus_of`).
+- **Sorties** : chaque `OutputFrame` porte les *mix-minus* (`minus`, `minus_of`,
+  `minus_for(invité)`), lus comme les bus. Seul le retour des invités les prend (ADR 0019 § 4).
+- Coût : au plus 4 additions de plus par tranche et par bloc. Rien n'est alloué dans
+  `vma-audio`.
+
 ## Conséquences
 - `vma-output` ne génère plus l'audio (sauf `--sync-test`) : il assemble l'image *n* et le bloc
   *n* du bus de chaque sortie. PTS inchangés (ADR 0006 § 3), compensation de l'amorçage AAC

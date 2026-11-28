@@ -20,6 +20,8 @@ use crate::{CHANNELS, MAX_BLOCK};
 /// Highest gain of a fader.
 pub const MAX_GAIN_DB: f32 = 10.0;
 const BUSES: usize = AudioBus::ALL.len();
+/// Mix-minus at most: one per remote guest (ADR 0019, ADR 0007 amendment of 2026-11-28).
+pub const MAX_MINUS: usize = 4;
 
 /// What the headphones hear of an input in solo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -82,6 +84,9 @@ pub struct MixParams {
     /// Indexed by [`AudioBus::index`].
     pub buses: [BusParams; BUSES],
     pub solo_mode: SoloMode,
+    /// Mix-minus `i`: the Master without the strip of slot `minus[i]` (a guest hears the show
+    /// without its own voice). `None`: that mix-minus is silent.
+    pub minus: [Option<usize>; MAX_MINUS],
 }
 
 /// Shares of the outgoing and incoming input at `progress` (0 → 1) of a transition: equal
@@ -147,6 +152,7 @@ pub struct Mixer {
     /// Share of the Master in the headphones (0 while an input is in solo).
     headphones_master: f32,
     buses: [Box<[f32]>; BUSES],
+    minus: [Box<[f32]>; MAX_MINUS],
     headphones: Box<[f32]>,
     post: Box<[f32]>,
     frames: usize,
@@ -172,6 +178,7 @@ impl Mixer {
             bus_gain: [0.0; BUSES],
             headphones_master: 1.0,
             buses: std::array::from_fn(|_| buffer()),
+            minus: std::array::from_fn(|_| buffer()),
             headphones: buffer(),
             post: buffer(),
             frames: 0,
@@ -203,6 +210,16 @@ impl Mixer {
             .unwrap_or_default()
     }
 
+    /// The latest block of mix-minus `i` ([`MixParams::minus`]): the Master without one strip,
+    /// after the Master's fader and mute.
+    pub fn minus(&self, i: usize) -> &[f32] {
+        let len = self.frames * CHANNELS;
+        self.minus
+            .get(i)
+            .and_then(|b| b.get(..len))
+            .unwrap_or_default()
+    }
+
     /// The latest block of the headphones.
     pub fn headphones(&self) -> &[f32] {
         self.headphones
@@ -222,7 +239,7 @@ impl Mixer {
         let len = frames * CHANNELS;
         self.frames = frames;
         self.stats.blocks += 1;
-        for bus in &mut self.buses {
+        for bus in self.buses.iter_mut().chain(&mut self.minus) {
             bus.fill(0.0);
         }
         self.headphones.fill(0.0);
@@ -277,6 +294,14 @@ impl Mixer {
                 };
                 let send = if on { follow } else { 0.0 };
                 add_ramped(bus, pre, *prev, send);
+                // Every mix-minus but this strip's own hears what the Master does.
+                if b == AudioBus::Master.index() {
+                    for (minus, of) in self.minus.iter_mut().zip(params.minus) {
+                        if of.is_some_and(|of| of != input.slot) {
+                            add_ramped(minus, pre, *prev, send);
+                        }
+                    }
+                }
                 *prev = send;
             }
         }
@@ -313,6 +338,16 @@ impl Mixer {
                 db_to_gain(bp.gain_db.min(MAX_GAIN_DB))
             };
             apply_ramp(block, *prev, gain);
+            if b == AudioBus::Master.index() {
+                for (minus, of) in self.minus.iter_mut().zip(params.minus) {
+                    if of.is_some()
+                        && let Some(block) = minus.get_mut(..len)
+                    {
+                        apply_ramp(block, *prev, gain);
+                        clamp(block);
+                    }
+                }
+            }
             *prev = gain;
             *clipped += clamp(block);
             meters[1].measure(block, &cells[1]);
@@ -688,5 +723,43 @@ mod tests {
         assert!(near(master[1].load().peak[0], 0.125));
         assert!(near(meters.headphones.load().peak[0], 0.125));
         assert_eq!(meters.buses[1][0].load().peak, [0.0, 0.0]);
+    }
+
+    /// ADR 0007 amendment (2026-11-28): each mix-minus is the Master without its strip, after
+    /// the Master's fader; one with no strip given is silent.
+    #[test]
+    fn a_mix_minus_is_the_master_without_its_strip() {
+        let mut mixer = Mixer::new(4);
+        let to_all = StripParams {
+            sends: [true; BUSES],
+            ..StripParams::default()
+        };
+        let a = [0.1, 0.2].repeat(MAX_BLOCK);
+        let b = [0.3, -0.1].repeat(MAX_BLOCK);
+        let c = [0.05, 0.05].repeat(MAX_BLOCK);
+        let mut params = MixParams {
+            minus: [Some(0), Some(2), None, Some(3)],
+            ..MixParams::default()
+        };
+        params.buses[AudioBus::Master.index()].gain_db = -6.0206;
+        for _ in 0..4 {
+            let inputs = [(0, &a), (2, &b), (3, &c)].map(|(slot, s)| StripInput {
+                slot,
+                samples: s,
+                params: to_all,
+            });
+            mixer.mix(MAX_BLOCK, inputs, &params);
+        }
+        let last = |s: &[f32]| [s[s.len() - 2], s[s.len() - 1]];
+        let half = |l: f32, r: f32| [l * 0.5, r * 0.5];
+        assert!(close(last(mixer.bus(AudioBus::Master)), half(0.45, 0.15)));
+        assert!(
+            close(last(mixer.minus(0)), half(0.35, -0.05)),
+            "{:?}",
+            last(mixer.minus(0))
+        );
+        assert!(close(last(mixer.minus(1)), half(0.15, 0.25)));
+        assert_eq!(last(mixer.minus(2)), [0.0, 0.0], "none");
+        assert!(close(last(mixer.minus(3)), half(0.4, 0.1)));
     }
 }

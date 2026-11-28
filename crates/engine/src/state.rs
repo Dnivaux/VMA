@@ -1081,6 +1081,7 @@ impl State {
                 id: i.id,
                 audio: i.audio?,
                 video: sound_follows_pictures(i.spec.kind()),
+                guest: matches!(i.spec, InputSpec::Guest { .. }),
             })
         });
         for (entry, input) in plan.inputs.iter_mut().zip(with_sound) {

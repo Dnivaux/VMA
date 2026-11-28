@@ -13,7 +13,7 @@ mod ring;
 
 pub use meter::{HOLD_FRAMES, Meter, MeterCell, MeterReading, RMS_FRAMES, db_to_gain, to_db};
 pub use mixer::{
-    BusParams, MAX_GAIN_DB, MixMeters, MixParams, MixStats, Mixer, SoloMode, StripInput,
+    BusParams, MAX_GAIN_DB, MAX_MINUS, MixMeters, MixParams, MixStats, Mixer, SoloMode, StripInput,
     StripParams, equal_power,
 };
 pub use rate::{BANDWIDTH_HZ, MAX_DEVIATION, RESET_FRAMES, RateEstimator, RateUpdate};

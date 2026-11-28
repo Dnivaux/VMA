@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use vma_core::{AudioBus, FrameRate, OutputId, Resolution};
+use vma_core::{AudioBus, FrameRate, InputId, OutputId, Resolution};
 
 /// Sample rate of the output audio track.
 pub const AUDIO_RATE: u32 = 48_000;
@@ -103,6 +103,10 @@ pub struct OutputFrame {
     /// `audio_first_sample` to the start of frame `index + 1`. Each output takes its bus
     /// ([`Self::audio`]).
     pub buses: [Vec<f32>; 3],
+    /// The guests' mix-minus (ADR 0019): the Master without one guest's sound, for the
+    /// guest of the same index in [`Self::minus_of`]; same samples as the buses.
+    pub minus: [Vec<f32>; vma_audio::MAX_MINUS],
+    pub minus_of: [Option<InputId>; vma_audio::MAX_MINUS],
     /// The audio does not follow the previous frame's (first frame, or a gap over a second).
     pub discont: bool,
 }
@@ -117,6 +121,8 @@ impl OutputFrame {
             nv12: vec![0; Nv12Layout::new(resolution).packed_len()],
             audio_first_sample: 0,
             buses: Default::default(),
+            minus: Default::default(),
+            minus_of: [None; vma_audio::MAX_MINUS],
             discont: false,
         }
     }
@@ -149,6 +155,12 @@ impl OutputFrame {
             .unwrap_or_default()
     }
 
+    /// The mix-minus of guest `input`: what it hears of the show, without itself.
+    pub fn minus_for(&self, input: InputId) -> Option<&[f32]> {
+        let i = self.minus_of.iter().position(|g| *g == Some(input))?;
+        self.minus.get(i).map(Vec::as_slice)
+    }
+
     /// Audio samples carried, per channel (the same for every bus).
     pub fn audio_samples(&self) -> u64 {
         (self.audio(AudioBus::Master).len() / AUDIO_CHANNELS) as u64
@@ -177,11 +189,13 @@ impl AudioTrack {
     }
 
     /// Whether the sound of frame `n` is ready (always, unless it comes from the mixer). The
-    /// mixer writes the three buses one after the other: the last one tells.
+    /// mixer writes the three buses then the mix-minus, one after the other: the last one
+    /// tells.
     fn ready(&self, n: u64) -> bool {
-        self.buses
-            .as_ref()
-            .is_none_or(|b| b.b.written() >= audio_sample_at(self.rate, n.saturating_add(1)))
+        self.buses.as_ref().is_none_or(|b| {
+            b.minus.last().unwrap_or(&b.b).written()
+                >= audio_sample_at(self.rate, n.saturating_add(1))
+        })
     }
 
     /// Writes the audio of frame `n` (and of the frames skipped since the previous one, up to
@@ -197,9 +211,10 @@ impl AudioTrack {
         };
         frame.discont = self.next != Some(first);
         frame.audio_first_sample = first;
-        for bus in &mut frame.buses {
+        for bus in frame.buses.iter_mut().chain(&mut frame.minus) {
             bus.clear();
         }
+        frame.minus_of = [None; vma_audio::MAX_MINUS];
         if let Some(buses) = &self.buses {
             let len = (end - first) as usize * AUDIO_CHANNELS;
             let at = i64::try_from(first).unwrap_or(i64::MAX);
@@ -211,6 +226,16 @@ impl AudioTrack {
                 out.resize(len, 0.0);
                 let outcome = ring.read(at, out);
                 late = late.max((outcome.missing + outcome.overwritten) as u64);
+            }
+            for (i, (ring, out)) in buses.minus.iter().zip(&mut frame.minus).enumerate() {
+                let Some(guest) = buses.minus_of(i) else {
+                    continue;
+                };
+                out.resize(len, 0.0);
+                ring.read(at, out);
+                if let Some(of) = frame.minus_of.get_mut(i) {
+                    *of = Some(guest);
+                }
             }
             self.next = Some(end);
             return late;
