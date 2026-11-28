@@ -7,6 +7,7 @@
 //! reported in [`ApiStatus`]; VMA runs on without it.
 
 pub mod compat;
+pub mod guests;
 mod native;
 mod tally;
 
@@ -134,6 +135,9 @@ pub(crate) struct Shared {
 pub struct Api {
     runtime: Option<tokio::runtime::Runtime>,
     status: ApiStatus,
+    shared: Shared,
+    /// The guests' server (ADR 0019), if started.
+    guests: Option<std::sync::Arc<std::sync::Mutex<ServerStatus>>>,
 }
 
 impl std::fmt::Debug for Api {
@@ -198,11 +202,46 @@ impl Api {
         Ok(Self {
             runtime: Some(runtime),
             status,
+            shared,
+            guests: None,
         })
     }
 
     pub fn status(&self) -> &ApiStatus {
         &self.status
+    }
+
+    /// Starts the guests' server (ADR 0019 § 2): it listens on `config.address` while a guest
+    /// has a link, and hands the guests' offers to their `doors`. Its certificate is read (or
+    /// made) now.
+    pub fn start_guests(
+        &mut self,
+        config: &guests::GuestServerConfig,
+        doors: vma_engine::GuestDoors,
+    ) -> Result<(), guests::GuestServerError> {
+        let tls = std::sync::Arc::new(guests::tls_config(&config.tls)?);
+        let status = std::sync::Arc::new(std::sync::Mutex::new(ServerStatus::Off));
+        if let Some(runtime) = &self.runtime {
+            runtime.spawn(guests::run(
+                config.address,
+                tls,
+                self.shared.state.clone(),
+                self.shared.versions.clone(),
+                doors,
+                std::sync::Arc::clone(&status),
+            ));
+        }
+        self.guests = Some(status);
+        Ok(())
+    }
+
+    /// What the guests' server is (`Off` while no guest has a link, or not started).
+    pub fn guest_status(&self) -> ServerStatus {
+        self.guests.as_ref().map_or(ServerStatus::Off, |s| {
+            s.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+        })
     }
 }
 

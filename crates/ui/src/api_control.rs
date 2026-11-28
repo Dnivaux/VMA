@@ -27,6 +27,9 @@ pub struct ApiControl {
     commands: CommandSender,
     state: StateReader,
     status: ApiStatus,
+    /// The doors of the guests (ADR 0019): the guests' server runs on the APIs' runtime,
+    /// even with `--no-api` (it is no control API).
+    guests: Option<vma_engine::GuestDoors>,
 }
 
 impl std::fmt::Debug for ApiControl {
@@ -39,12 +42,14 @@ impl std::fmt::Debug for ApiControl {
 }
 
 impl ApiControl {
-    /// Reads the settings of `path` and starts the APIs (unless `enabled` is `false`).
+    /// Reads the settings of `path` and starts the APIs (unless `enabled` is `false`), and
+    /// the guests' server if `guests` (its self-signed certificate kept next to `path`).
     pub fn start(
         path: PathBuf,
         enabled: bool,
         commands: CommandSender,
         state: StateReader,
+        guests: Option<vma_engine::GuestDoors>,
     ) -> Self {
         let settings = std::fs::read_to_string(&path)
             .ok()
@@ -59,6 +64,7 @@ impl ApiControl {
             commands,
             state,
             status: ApiStatus::default(),
+            guests,
         };
         control.restart();
         control
@@ -68,16 +74,34 @@ impl ApiControl {
         // The old servers close their ports before the new ones open them.
         drop(self.api.take());
         self.status = ApiStatus::default();
-        if !self.enabled {
+        if !self.enabled && self.guests.is_none() {
             return;
         }
-        match Api::start(
-            &self.settings.config(),
-            self.commands.clone(),
-            self.state.clone(),
-        ) {
-            Ok(api) => {
+        let config = if self.enabled {
+            self.settings.config()
+        } else {
+            vma_api::ApiConfig {
+                native: None,
+                compat_http: None,
+                compat_tcp: None,
+            }
+        };
+        match Api::start(&config, self.commands.clone(), self.state.clone()) {
+            Ok(mut api) => {
                 self.status = api.status().clone();
+                if let Some(doors) = &self.guests {
+                    let dir = self.path.parent().map(PathBuf::from).unwrap_or_default();
+                    let config = vma_api::guests::GuestServerConfig {
+                        address: std::net::SocketAddr::from((
+                            std::net::Ipv4Addr::UNSPECIFIED,
+                            vma_api::guests::GUEST_PORT,
+                        )),
+                        tls: vma_api::guests::GuestTls::SelfSigned { dir },
+                    };
+                    if let Err(e) = api.start_guests(&config, doors.clone()) {
+                        tracing::error!(error = %e, "guests' server not started");
+                    }
+                }
                 self.api = Some(api);
             }
             Err(e) => tracing::error!(error = %e, "control APIs not started"),

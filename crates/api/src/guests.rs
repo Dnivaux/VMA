@@ -1,0 +1,372 @@
+//! The guests' server (ADR 0019 § 2, 7, 8): the only port of VMA open on the network for
+//! guests, apart from the control APIs. HTTPS only, and only while a guest has a link:
+//!
+//! - `POST /whip/<link>` (or `POST /whip` with `Authorization: Bearer <link>`), body
+//!   `application/sdp`: the guest's offer, left at its door; `201 Created` with the answer and
+//!   the session's `Location`. A session already live: `409`; an unknown or revoked link:
+//!   `404`; an offer we cannot answer: `400` with why.
+//! - `DELETE /whip/<link>/<session>`: the guest leaves.
+//! - No trickle ICE: `PATCH` gets `405` (RFC 9725 allows it).
+//!
+//! A link is never logged nor written: requests are logged by their input only.
+//! The certificate is the operator's, or one VMA makes once and keeps (self-signed: the
+//! guest's browser warns once).
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use axum::Router;
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, State as Extract};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, post};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{mpsc, oneshot};
+use tokio_rustls::TlsAcceptor;
+use tokio_rustls::rustls;
+use vma_engine::{GuestDoors, GuestRefusal, InputSpec, StateReader};
+
+use crate::ServerStatus;
+
+/// Default port of the guests' server.
+pub const GUEST_PORT: u16 = 8443;
+/// Longest offer accepted.
+const MAX_OFFER: usize = 64 * 1024;
+/// How long an offer waits for `vma-io`'s answer (gathering included).
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(12);
+/// A TLS handshake not done in this long is dropped.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Files of the certificate VMA makes for itself.
+const CERT_FILE: &str = "guest-cert.pem";
+const KEY_FILE: &str = "guest-key.pem";
+
+/// Where the guests' server listens and with which certificate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestServerConfig {
+    pub address: SocketAddr,
+    pub tls: GuestTls,
+}
+
+/// The certificate of the guests' server (ADR 0019, question A).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GuestTls {
+    /// Made by VMA on first use and kept in `dir` (the key readable by its owner only).
+    SelfSigned { dir: PathBuf },
+    /// The operator's: a certificate chain and its private key, in PEM.
+    Provided { cert: PathBuf, key: PathBuf },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum GuestServerError {
+    #[error("certificate {path}: {error}")]
+    Certificate { path: PathBuf, error: String },
+    #[error("TLS: {0}")]
+    Tls(String),
+}
+
+/// The server's TLS settings from `tls` (a self-signed certificate made if there is none).
+pub fn tls_config(tls: &GuestTls) -> Result<rustls::ServerConfig, GuestServerError> {
+    let (cert, key) = match tls {
+        GuestTls::SelfSigned { dir } => self_signed(dir)?,
+        GuestTls::Provided { cert, key } => (cert.clone(), key.clone()),
+    };
+    use rustls_pki_types::pem::PemObject as _;
+    let certificate_error =
+        |path: &Path, error: &dyn std::fmt::Display| GuestServerError::Certificate {
+            path: path.to_owned(),
+            error: error.to_string(),
+        };
+    let chain = rustls_pki_types::CertificateDer::pem_file_iter(&cert)
+        .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+        .map_err(|e| certificate_error(&cert, &e))?;
+    if chain.is_empty() {
+        return Err(certificate_error(&cert, &"no certificate in the file"));
+    }
+    let key_der = rustls_pki_types::PrivateKeyDer::from_pem_file(&key)
+        .map_err(|e| certificate_error(&key, &e))?;
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let mut config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| GuestServerError::Tls(e.to_string()))?
+        .with_no_client_auth()
+        .with_single_cert(chain, key_der)
+        .map_err(|e| GuestServerError::Tls(e.to_string()))?;
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(config)
+}
+
+/// The self-signed certificate kept in `dir`, made if it is not there.
+fn self_signed(dir: &Path) -> Result<(PathBuf, PathBuf), GuestServerError> {
+    let (cert, key) = (dir.join(CERT_FILE), dir.join(KEY_FILE));
+    if cert.exists() && key.exists() {
+        return Ok((cert, key));
+    }
+    let error = |path: &Path, error: &dyn std::fmt::Display| GuestServerError::Certificate {
+        path: path.to_owned(),
+        error: error.to_string(),
+    };
+    let made =
+        rcgen::generate_simple_self_signed(vec!["localhost".to_owned(), "vma.local".to_owned()])
+            .map_err(|e| error(&cert, &e))?;
+    std::fs::create_dir_all(dir).map_err(|e| error(dir, &e))?;
+    write_private(&key, made.signing_key.serialize_pem().as_bytes())
+        .map_err(|e| error(&key, &e))?;
+    std::fs::write(&cert, made.cert.pem()).map_err(|e| error(&cert, &e))?;
+    tracing::info!(dir = %dir.display(), "self-signed certificate made for the guests' server");
+    Ok((cert, key))
+}
+
+/// Writes `bytes` to `path`, readable by its owner only (Unix; on Windows the user's folder
+/// already is).
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(bytes)
+}
+
+/// What the routes share.
+#[derive(Clone)]
+struct Guests {
+    state: StateReader,
+    doors: GuestDoors,
+}
+
+/// Whether some guest has a link: the server listens only then.
+fn has_link(state: &StateReader) -> bool {
+    state.load().inputs.iter().any(|i| {
+        matches!(&i.spec, InputSpec::Guest { token } if token.expose().is_some_and(|t| !t.is_empty()))
+    })
+}
+
+/// Runs the server while a guest has a link, on `address`, with `tls`; `status` tells what
+/// it is. Ends with the runtime.
+pub(crate) async fn run(
+    address: SocketAddr,
+    tls: Arc<rustls::ServerConfig>,
+    state: StateReader,
+    mut versions: tokio::sync::watch::Receiver<u64>,
+    doors: GuestDoors,
+    status: Arc<Mutex<ServerStatus>>,
+) {
+    let set = |s: ServerStatus| *status.lock().unwrap_or_else(PoisonError::into_inner) = s;
+    let mut serving: Option<oneshot::Sender<()>> = None;
+    loop {
+        let wanted = has_link(&state);
+        if wanted && serving.is_none() {
+            match TcpListener::bind(address).await {
+                Ok(listener) => {
+                    let bound = listener.local_addr().unwrap_or(address);
+                    let (stop, stopped) = oneshot::channel();
+                    let router = router(Guests {
+                        state: state.clone(),
+                        doors: doors.clone(),
+                    });
+                    let listener =
+                        TlsListener::start(listener, TlsAcceptor::from(Arc::clone(&tls)));
+                    tokio::spawn(async move {
+                        let shutdown = async {
+                            let _ = stopped.await;
+                        };
+                        if let Err(e) = axum::serve(listener, router)
+                            .with_graceful_shutdown(shutdown)
+                            .await
+                        {
+                            tracing::warn!(error = %e, "guests' server stopped");
+                        }
+                    });
+                    tracing::info!(%bound, "guests' server listening");
+                    set(ServerStatus::Listening(bound));
+                    serving = Some(stop);
+                }
+                Err(e) => {
+                    tracing::warn!(%address, error = %e, "guests' port not opened");
+                    set(ServerStatus::Failed(format!("{address} : {e}")));
+                }
+            }
+        } else if !wanted && let Some(stop) = serving.take() {
+            let _ = stop.send(());
+            tracing::info!("guests' server closed: no guest link");
+            set(ServerStatus::Off);
+        }
+        if versions.changed().await.is_err() {
+            break;
+        }
+    }
+}
+
+fn router(guests: Guests) -> Router {
+    Router::new()
+        .route("/whip", post(offer_with_bearer))
+        .route("/whip/{link}", post(offer_with_link))
+        .route("/whip/{link}/{session}", delete(leave))
+        .layer(DefaultBodyLimit::max(MAX_OFFER))
+        .with_state(guests)
+}
+
+async fn offer_with_link(
+    Extract(guests): Extract<Guests>,
+    UrlPath(link): UrlPath<String>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    offer(&guests, &link, &headers, body).await
+}
+
+async fn offer_with_bearer(
+    Extract(guests): Extract<Guests>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let bearer = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_owned();
+    offer(&guests, &bearer, &headers, body).await
+}
+
+async fn offer(guests: &Guests, link: &str, headers: &HeaderMap, sdp: String) -> Response {
+    let is_sdp = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.trim().starts_with("application/sdp"));
+    if !is_sdp {
+        return (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "application/sdp expected",
+        )
+            .into_response();
+    }
+    let Some(input) = guests.state.load().guest_by_token(link) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(door) = guests.doors.get(input) else {
+        tracing::debug!(%input, "guest offer before its input opened");
+        return (StatusCode::SERVICE_UNAVAILABLE, "not ready").into_response();
+    };
+    tracing::info!(%input, "guest offer");
+    let answered = tokio::task::spawn_blocking(move || door.offer(sdp, ANSWER_TIMEOUT)).await;
+    match answered {
+        Ok(Ok((session, answer))) => {
+            tracing::info!(%input, session, "guest answered");
+            let location = format!("/whip/{link}/{session}");
+            (
+                StatusCode::CREATED,
+                [
+                    (header::CONTENT_TYPE, "application/sdp".to_owned()),
+                    (header::LOCATION, location),
+                ],
+                answer,
+            )
+                .into_response()
+        }
+        Ok(Err(refusal)) => {
+            tracing::info!(%input, %refusal, "guest offer refused");
+            let status = match refusal {
+                GuestRefusal::Busy => StatusCode::CONFLICT,
+                GuestRefusal::Closed => StatusCode::NOT_FOUND,
+                GuestRefusal::Timeout => StatusCode::SERVICE_UNAVAILABLE,
+                GuestRefusal::Refused(_) => StatusCode::BAD_REQUEST,
+            };
+            (status, refusal.to_string()).into_response()
+        }
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+async fn leave(
+    Extract(guests): Extract<Guests>,
+    UrlPath((link, session)): UrlPath<(String, u64)>,
+) -> StatusCode {
+    let left = guests
+        .state
+        .load()
+        .guest_by_token(&link)
+        .and_then(|input| guests.doors.get(input).map(|door| (input, door)))
+        .filter(|(_, door)| door.leave(session));
+    match left {
+        Some((input, _)) => {
+            tracing::info!(%input, session, "guest left");
+            StatusCode::OK
+        }
+        None => StatusCode::NOT_FOUND,
+    }
+}
+
+/// TCP connections made TLS ones, the handshakes on their own tasks: a slow client never
+/// holds the others back.
+struct TlsListener {
+    accepted: mpsc::Receiver<(tokio_rustls::server::TlsStream<TcpStream>, SocketAddr)>,
+    local: SocketAddr,
+    accepting: tokio::task::JoinHandle<()>,
+}
+
+impl TlsListener {
+    fn start(listener: TcpListener, acceptor: TlsAcceptor) -> Self {
+        let local = listener
+            .local_addr()
+            .unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], 0)));
+        let (tx, accepted) = mpsc::channel(16);
+        let accepting = tokio::spawn(async move {
+            loop {
+                let (tcp, peer) = match listener.accept().await {
+                    Ok(connection) => connection,
+                    Err(e) => {
+                        tracing::debug!(error = %e, "guests' server: accept failed");
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        continue;
+                    }
+                };
+                let acceptor = acceptor.clone();
+                let tx = tx.clone();
+                tokio::spawn(async move {
+                    match tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(tcp)).await {
+                        Ok(Ok(tls)) => {
+                            let _ = tx.send((tls, peer)).await;
+                        }
+                        Ok(Err(e)) => tracing::debug!(%peer, error = %e, "TLS handshake failed"),
+                        Err(_) => tracing::debug!(%peer, "TLS handshake too slow"),
+                    }
+                });
+            }
+        });
+        Self {
+            accepted,
+            local,
+            accepting,
+        }
+    }
+}
+
+impl Drop for TlsListener {
+    fn drop(&mut self) {
+        self.accepting.abort();
+    }
+}
+
+impl axum::serve::Listener for TlsListener {
+    type Io = tokio_rustls::server::TlsStream<TcpStream>;
+    type Addr = SocketAddr;
+
+    async fn accept(&mut self) -> (Self::Io, Self::Addr) {
+        match self.accepted.recv().await {
+            Some(connection) => connection,
+            // The accepting task is gone (shut down): nothing more comes.
+            None => std::future::pending().await,
+        }
+    }
+
+    fn local_addr(&self) -> std::io::Result<Self::Addr> {
+        Ok(self.local)
+    }
+}

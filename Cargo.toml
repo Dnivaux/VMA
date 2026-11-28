@@ -73,6 +73,10 @@ gstreamer-video = "0.25"                                     # MIT OR Apache-2.0
 gstreamer-webrtc = "0.25"                                    # MIT OR Apache-2.0 (webrtcbin, gst-plugins-bad LGPL-2.1, lié dynamiquement, ADR 0019)
 gstreamer-sdp = "0.25"                                       # MIT OR Apache-2.0
 getrandom = "0.3"                                            # MIT OR Apache-2.0 (jetons des liens d'invités, ADR 0019)
+# HTTPS of the guests' server (ADR 0019 § 8), with ring (Apache-2.0 AND ISC), not aws-lc:
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] } # MIT OR Apache-2.0 (rustls : MIT OR Apache-2.0 OR ISC)
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem", "crypto"] } # MIT OR Apache-2.0 (certificat auto-signé)
+rustls-pki-types = { version = "1", features = ["std"] }     # MIT OR Apache-2.0 (lecture des PEM)
 # NDI® plugin of gst-plugins-rs, registered statically (ADR 0008): loads the NDI runtime at run
 # time (never linked nor shipped). Exception in deny.toml for this crate only.
 gst-plugin-ndi = "0.15.4"                                    # MPL-2.0

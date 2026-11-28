@@ -365,6 +365,7 @@ impl<'a> App<'a> {
             options.api,
             engine.commands(),
             engine.state(),
+            Some(engine.guest_doors()),
         );
         // Synthetic sources asked for on the command line (soaks, rate tests). Without them a
         // soak still needs a moving picture on air: the test pattern. A normal session starts
