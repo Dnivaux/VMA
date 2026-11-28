@@ -235,6 +235,8 @@ pub enum InvalidSpec {
     HtmlUrl,
     #[error("text sent to a page is limited to 64 KiB")]
     HtmlTooLong,
+    #[error("a guest link is 32 hexadecimal characters, not another guest's")]
+    GuestToken,
 }
 
 impl OutputSpec {

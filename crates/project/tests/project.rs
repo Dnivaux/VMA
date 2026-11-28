@@ -287,3 +287,36 @@ fn the_show_a_project_replaced_stays_in_the_autosaves() {
     let kept = open(&files[1], &secrets).unwrap();
     assert_eq!(kept.inputs, before.inputs);
 }
+
+/// G8 (ADR 0019): a guest's link is never in the project file; it comes back from the keys
+/// of this machine, and not on another one.
+#[test]
+fn a_guest_link_is_kept_with_the_keys_not_in_the_project() {
+    let dir = folder("guest");
+    let mut s = State::new(HD50);
+    let token = vma_engine::new_guest_token().unwrap();
+    let value = token.expose().unwrap().to_owned();
+    s.apply(&Command::AddInput {
+        spec: InputSpec::Guest { token },
+        name: Some("Invitée".into()),
+    })
+    .unwrap();
+    let project = s.project();
+    let mut secrets = Secrets::load(&dir.join("config/secrets.json"));
+    let path = dir.join("invités.vma");
+    save(&path, &project, &mut secrets).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains(&value), "{text}");
+
+    let link = |p: &ProjectSnapshot| match &p.inputs[0].spec {
+        InputSpec::Guest { token } => token.clone(),
+        other => panic!("{other:?}"),
+    };
+    let keys = Secrets::load(&dir.join("config/secrets.json"));
+    assert_eq!(
+        link(&open(&path, &keys).unwrap()).expose(),
+        Some(value.as_str())
+    );
+    let elsewhere = Secrets::load(&dir.join("other-machine/secrets.json"));
+    assert_eq!(link(&open(&path, &elsewhere).unwrap()), Secret::Redacted);
+}

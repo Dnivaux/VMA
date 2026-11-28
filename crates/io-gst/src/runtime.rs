@@ -590,7 +590,14 @@ impl Worker {
                 self.pipelines.retain(|p| p.input != input);
                 self.audio_inputs.retain(|p| p.input != input);
                 self.ptz.retain(|(id, _)| *id != input);
+                // After its pipeline: a session still answering is refused, not left hanging.
+                self.port.guests.close(input);
                 self.publish_timelines();
+            }
+            IoRequest::GuestKick { input } => {
+                if let Some(door) = self.port.guests.get(input) {
+                    door.kick();
+                }
             }
             IoRequest::PtzCamera { input, address } => self.ptz_camera(input, address),
             IoRequest::Ptz { input, command } => {
@@ -892,6 +899,7 @@ impl Worker {
             | InputSpec::SyncSource { .. }
             | InputSpec::AudioDevice { .. }
             | InputSpec::Srt(_)
+            | InputSpec::Guest { .. }
                 if self.gstreamer.is_err() =>
             {
                 let e = self.gstreamer.clone().err().unwrap_or_default();
@@ -969,6 +977,16 @@ impl Worker {
                 self.pipelines.push(PipelineSlot::new(
                     input,
                     Recipe::srt(source.clone(), self.port.ticks),
+                    self.port.feeds.clone(),
+                    Instant::now(),
+                ));
+            }
+            InputSpec::Guest { .. } => {
+                // Its link is checked by the signalling; here, its door (ADR 0019 § 5).
+                tracing::info!(%input, "guest input waits for its guest");
+                self.pipelines.push(PipelineSlot::new(
+                    input,
+                    Recipe::guest(self.port.guests.door(input), self.port.ticks),
                     self.port.feeds.clone(),
                     Instant::now(),
                 ));

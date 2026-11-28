@@ -469,6 +469,10 @@ pub enum Rejection {
     PtzAddress,
     #[error("no PTZ camera has the key {0}")]
     UnknownPtzCamera(InputKey),
+    #[error("at most {} guests", crate::guest::MAX_GUESTS)]
+    TooManyGuests,
+    #[error("{0} is not a guest")]
+    NotGuest(InputId),
 }
 
 /// What [`State::load_project`] gathers while it applies its commands.
@@ -509,6 +513,11 @@ pub enum IoRequest {
     PtzCamera {
         input: InputId,
         address: Option<crate::ptz::CameraAddress>,
+    },
+    /// The session of guest `input` ends now (its link changed, ADR 0019); its door stays
+    /// open for the next call.
+    GuestKick {
+        input: InputId,
     },
     /// Send `command` to PTZ camera `input`.
     Ptz {
@@ -1275,6 +1284,7 @@ impl State {
     fn apply_inner(&mut self, command: &Command) -> Result<Change, Rejection> {
         match command {
             Command::AddInput { spec, name } => self.add_input(spec, name.as_deref()),
+            Command::SetGuestLink { input, token } => self.set_guest_link(*input, token),
             Command::SetPtzCamera { input, address } => {
                 self.set_ptz_camera(*input, address.as_ref())
             }
@@ -1883,6 +1893,7 @@ impl State {
         }
         spec.validate().map_err(Rejection::InvalidInput)?;
         self.check_ptz_view(spec)?;
+        self.check_guest(spec)?;
         if let InputSpec::Replay { channel } = spec
             && self.replay_input(*channel).is_some()
         {
@@ -2517,7 +2528,7 @@ impl State {
         }
     }
 
-    fn require(&self, input: InputId) -> Result<(), Rejection> {
+    pub(crate) fn require(&self, input: InputId) -> Result<(), Rejection> {
         self.input(input)
             .map(|_| ())
             .ok_or(Rejection::UnknownInput(input))

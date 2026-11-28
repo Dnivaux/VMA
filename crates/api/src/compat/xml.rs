@@ -51,6 +51,9 @@ fn kind(spec: &InputSpec) -> &'static str {
         InputSpec::Replay { .. } => "Replay",
         // The picture of a camera.
         InputSpec::PtzView { .. } => "Capture",
+        // A remote guest (7B): the reference's name for its call inputs, to check word for
+        // word in its public help with the rest of 7B's compat (ROADMAP).
+        InputSpec::Guest { .. } => "VideoCall",
     }
 }
 

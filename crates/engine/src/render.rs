@@ -160,6 +160,7 @@ pub struct RenderEngine {
     timelines: Timelines,
     outputs: OutputHub,
     ticks: TickGrid,
+    guests: crate::GuestDoors,
     io_port: Option<IoPort>,
 }
 
@@ -194,6 +195,9 @@ pub struct IoPort {
     /// picture per tick (ADR 0009 § 4). Bounded; a tick that finds it full is dropped and
     /// counted ([`RenderStatsSnapshot::html_ticks_dropped`](crate::RenderStatsSnapshot)).
     pub html_ticks: crossbeam_channel::Receiver<u64>,
+    /// The doors of the guest inputs (ADR 0019): `vma-io` takes the offers the signalling
+    /// leaves there ([`RenderEngine::guest_doors`]).
+    pub guests: crate::GuestDoors,
 }
 
 /// The single consumer of one output's frames (typically the UI).
@@ -280,6 +284,7 @@ impl RenderEngine {
             .stream_clock
             .unwrap_or_else(|| StreamClock::new(Instant::now(), 0));
         // A few ticks of slack: `vma-io` passes them on at once (Phase 4 step 6).
+        let guests = crate::GuestDoors::default();
         let (html_ticks_tx, html_ticks_rx) = crossbeam_channel::bounded(HTML_TICKS);
         let render_stats = Arc::new(RenderStats::default());
         install_gpu_handlers(&device, &render_stats);
@@ -449,6 +454,7 @@ impl RenderEngine {
                 timelines: timelines.clone(),
                 outputs: outputs.clone(),
                 ticks,
+                guests: guests.clone(),
                 io_port: Some(IoPort {
                     requests: io_requests,
                     events: io_events,
@@ -463,6 +469,7 @@ impl RenderEngine {
                     moment: Some(moment),
                     ticks,
                     html_ticks: html_ticks_rx,
+                    guests,
                 }),
             },
             Readers {
@@ -477,6 +484,11 @@ impl RenderEngine {
     /// Sends commands to the engine (clonable).
     pub fn commands(&self) -> CommandSender {
         self.commands.clone()
+    }
+
+    /// The doors of the guest inputs (clonable), for the signalling (ADR 0019).
+    pub fn guest_doors(&self) -> crate::GuestDoors {
+        self.guests.clone()
     }
 
     /// Reads the latest state snapshot (clonable).

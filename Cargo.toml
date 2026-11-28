@@ -72,6 +72,7 @@ gstreamer-app = "0.25"                                       # MIT OR Apache-2.0
 gstreamer-video = "0.25"                                     # MIT OR Apache-2.0
 gstreamer-webrtc = "0.25"                                    # MIT OR Apache-2.0 (webrtcbin, gst-plugins-bad LGPL-2.1, lié dynamiquement, ADR 0019)
 gstreamer-sdp = "0.25"                                       # MIT OR Apache-2.0
+getrandom = "0.3"                                            # MIT OR Apache-2.0 (jetons des liens d'invités, ADR 0019)
 # NDI® plugin of gst-plugins-rs, registered statically (ADR 0008): loads the NDI runtime at run
 # time (never linked nor shipped). Exception in deny.toml for this crate only.
 gst-plugin-ndi = "0.15.4"                                    # MPL-2.0

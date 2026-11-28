@@ -1,4 +1,4 @@
-//! Stream keys and SRT passphrases, kept out of projects (ADR 0013 § 6): in `secrets.json`
+//! Stream keys, SRT passphrases and guest links (ADR 0019), kept out of projects (ADR 0013 § 6): in `secrets.json`
 //! of the user's configuration folder, readable by the user only, by destination (its name
 //! and address: two streams to the same server have their own keys).
 
@@ -85,8 +85,10 @@ impl Secrets {
         }
         for input in &mut project.inputs {
             let id = input_id(&input.name, &input.spec);
-            if let InputSpec::Srt(srt) = &mut input.spec {
-                fill(id, &mut srt.passphrase);
+            match &mut input.spec {
+                InputSpec::Srt(srt) => fill(id, &mut srt.passphrase),
+                InputSpec::Guest { token } => fill(id, token),
+                _ => {}
             }
         }
     }
@@ -122,6 +124,7 @@ fn secrets_of(project: &ProjectSnapshot) -> Vec<(String, &Secret)> {
     });
     let inputs = project.inputs.iter().filter_map(|i| match &i.spec {
         InputSpec::Srt(srt) => Some((input_id(&i.name, &i.spec)?, &srt.passphrase)),
+        InputSpec::Guest { token } => Some((input_id(&i.name, &i.spec)?, token)),
         _ => None,
     });
     outputs.chain(inputs).collect()
@@ -144,6 +147,7 @@ fn input_id(name: &str, spec: &InputSpec) -> Option<String> {
             "srt-in {:?} {}:{} | {name}",
             srt.mode, srt.host, srt.port
         )),
+        InputSpec::Guest { .. } => Some(format!("guest | {name}")),
         _ => None,
     }
 }

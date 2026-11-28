@@ -177,7 +177,6 @@ pub(crate) enum Media {
     /// An NDI® source, by its name: `ndisrc ! ndisrcdemux`, live.
     Ndi(String),
     /// A remote guest (ADR 0019): opened when an offer waits at its door, by `webrtcbin`.
-    #[cfg_attr(not(test), allow(dead_code, reason = "opened by the engine from 7B.3"))]
     Guest(vma_engine::GuestDoor),
 }
 
@@ -291,7 +290,6 @@ impl Recipe {
 
     /// A remote guest: live, lost when silent; a network source. It opens when the guest
     /// calls (an offer at its door), at once ([`Self::ready`]).
-    #[cfg_attr(not(test), allow(dead_code, reason = "opened by the engine from 7B.3"))]
     pub(crate) fn guest(door: vma_engine::GuestDoor, ticks: TickGrid) -> Self {
         Self {
             media: Media::Guest(door),

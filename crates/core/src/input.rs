@@ -28,6 +28,9 @@ pub enum InputKind {
     /// A virtual input of a PTZ camera: its picture, sent to a preset when put in Preview
     /// (ADR 0018).
     PtzView,
+    /// A remote guest: pictures and sound sent by WHIP from a browser or broadcasting
+    /// software (ADR 0019).
+    Guest,
 }
 
 impl InputKind {

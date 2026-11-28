@@ -62,6 +62,7 @@ fn generated_source(spec: &InputSpec) -> Option<SourceKey> {
         | InputSpec::Ndi { .. }
         | InputSpec::Html { .. }
         | InputSpec::Replay { .. }
+        | InputSpec::Guest { .. }
         // Shown through its camera's entry (`State::plan`), no entry of its own.
         | InputSpec::PtzView { .. } => None,
     }

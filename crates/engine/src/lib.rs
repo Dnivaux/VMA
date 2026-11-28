@@ -49,7 +49,9 @@ pub use control::{
     headless,
 };
 pub use feed::{FeedError, FeedRegistry, FeedStats, FeedStatsSnapshot, FrameSink};
-pub use guest::{GuestDoor, GuestDoors, GuestOffer, GuestRefusal, GuestReply};
+pub use guest::{
+    GuestDoor, GuestDoors, GuestOffer, GuestRefusal, GuestReply, MAX_GUESTS, new_guest_token,
+};
 pub use journal::{Journal, JournalLine, JournalStats, Origin, Outcome, ReplayError, replay};
 pub use multiview::slot_inputs as multiview_inputs;
 pub use output_spec::{

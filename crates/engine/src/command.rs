@@ -355,6 +355,13 @@ pub enum Command {
         input: InputId,
         address: Option<crate::ptz::CameraAddress>,
     },
+    /// The link of guest `input` (Phase 7B, ADR 0019): a new one (`token`), or none (empty:
+    /// revoked). Either way the guest's session ends at once; a guest with the new link calls
+    /// again.
+    SetGuestLink {
+        input: InputId,
+        token: Secret,
+    },
     /// `action` for the PTZ camera of `input` (the camera, or one of its virtual inputs).
     Ptz {
         input: InputId,
@@ -661,6 +668,12 @@ pub enum InputSpec {
         camera: InputKey,
         preset: crate::ptz::Preset,
     },
+    /// A remote guest (Phase 7B, ADR 0019): pictures and sound sent by WHIP through the link
+    /// of `token` ([`crate::new_guest_token`]). Written `***` everywhere; empty = no link (it
+    /// was revoked). Read back from a journal, the link is gone: give it a new one.
+    Guest {
+        token: Secret,
+    },
 }
 
 /// Longest JSON, script or style sheet sent to an HTML input, in bytes.
@@ -782,6 +795,7 @@ impl InputSpec {
             Self::Html { .. } => InputKind::Html,
             Self::Replay { .. } => InputKind::Replay,
             Self::PtzView { .. } => InputKind::PtzView,
+            Self::Guest { .. } => InputKind::Guest,
         }
     }
 
@@ -798,6 +812,7 @@ impl InputSpec {
                 | Self::Ndi { .. }
                 | Self::Html { .. }
                 | Self::Replay { .. }
+                | Self::Guest { .. }
         )
     }
 
@@ -820,6 +835,7 @@ impl InputSpec {
         match self {
             Self::Srt(s) => validate_srt(s.mode, &s.host, s.port, s.latency_ms, &s.passphrase),
             Self::Ndi { name } if name.trim().is_empty() => Err(InvalidSpec::NdiName),
+            Self::Guest { token } => crate::guest::validate_guest_token(token),
             Self::Html { url, css, .. } => {
                 url.validate()?;
                 match css {
@@ -867,6 +883,7 @@ impl InputSpec {
             Self::Html { url, .. } => html_name(url.expose()),
             Self::Replay { channel } => format!("Replay {channel}"),
             Self::PtzView { preset, .. } => format!("Préréglage {preset}"),
+            Self::Guest { .. } => "Invité".into(),
         }
     }
 }
