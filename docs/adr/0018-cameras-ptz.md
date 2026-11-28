@@ -64,7 +64,9 @@ caméra simulée qui suit la documentation publique pour tout tester sans matér
      alias dans la table des sources).
    - Mis en Preview, il envoie le rappel de son préréglage, **une fois**. Si la caméra est
      déjà à l'antenne, par elle-même ou par un autre de ses inputs virtuels, rien n'est
-     envoyé : l'UI demande une confirmation (Q5), qui envoie le rappel.
+     envoyé : l'UI demande une confirmation (Q5), qui envoie le rappel. Si la caméra quitte
+     l'antenne alors que l'input virtuel est toujours en Preview, le rappel retenu part à ce
+     moment, une fois (décision du mainteneur, 2026-11-28 : le plan se prépare sans geste).
    - Supprimer la caméra supprime ses inputs virtuels.
 
 ## Conséquences

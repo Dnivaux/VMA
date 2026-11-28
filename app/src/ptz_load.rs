@@ -1,7 +1,7 @@
 //! `--ptz-load` (Phase 7A, G11): during a soak, a simulated PTZ camera (VISCA over IP on
 //! 127.0.0.1, ADR 0018) on the first camera or synthetic input, with two virtual inputs. Every
 //! 10 s: the camera off air, a virtual input put in Preview (its preset must reach the camera,
-//! once), taken on air, then the other one put in Preview (its camera on air: nothing must be
+//! once; when it is already there, held, the camera leaving the air sends it), taken on air, then the other one put in Preview (its camera on air: nothing must be
 //! sent, the recall is held), and a short pan on air. Then what the camera received.
 
 use std::sync::Arc;
@@ -34,6 +34,9 @@ pub struct PtzLoadReport {
     /// received for them within 1 s (exactly one each).
     pub recalls_expected: u64,
     pub recalls_received: u64,
+    /// … of which held in the previous cycle, sent when the camera left the air.
+    pub released_expected: u64,
+    pub released_received: u64,
     /// … and with their camera on air: held (nothing sent).
     pub held_expected: u64,
     pub held_seen: u64,
@@ -56,6 +59,7 @@ impl PtzLoadReport {
         self.failure.is_none()
             && self.cycles > 0
             && self.recalls_received == self.recalls_expected
+            && self.released_received == self.released_expected
             && self.held_seen == self.held_expected
             && self.unexpected == 0
             && self.unreachable == 0
@@ -254,17 +258,28 @@ impl Load<'_> {
         other_view: InputId,
         stop: &AtomicBool,
     ) -> bool {
-        // Off air, then the view in Preview: one recall.
-        self.apply(Command::CutDirect { input: other });
+        // Off air, the view in Preview: one recall. When the view is already there (held in
+        // the previous cycle), the camera leaving the air sends it.
         let before = self.recalls();
-        self.apply(Command::SetPreview { input: view });
+        let held = self.state.load().ptz_held == Some(view);
+        self.apply(Command::CutDirect { input: other });
+        if held {
+            self.report.released_expected += 1;
+        } else {
+            self.apply(Command::SetPreview { input: view });
+        }
         self.report.recalls_expected += 1;
         if !sleep_until(Instant::now() + RECALL_WITHIN, stop) {
             return false;
         }
         match self.recalls() - before {
             0 => {}
-            1 => self.report.recalls_received += 1,
+            1 => {
+                self.report.recalls_received += 1;
+                if held {
+                    self.report.released_received += 1;
+                }
+            }
             more => {
                 self.report.recalls_received += 1;
                 self.report.unexpected += (more - 1) as u64;
@@ -333,7 +348,7 @@ pub fn write_report(s: &mut String, r: &PtzLoadReport) {
     // `write!` into a String cannot fail.
     let _ = writeln!(
         s,
-        "## Caméra PTZ (7A, G11)\nUne caméra simulée (VISCA over IP, 127.0.0.1) et deux inputs virtuels ; toutes les {} s : la caméra hors antenne, un input virtuel en Preview (son préréglage doit arriver, une fois, en moins de {} s), à l'antenne {} s après, l'autre en Preview {} s après (caméra à l'antenne : rien ne doit partir), un pan de {} ms à l'antenne.\n",
+        "## Caméra PTZ (7A, G11)\nUne caméra simulée (VISCA over IP, 127.0.0.1) et deux inputs virtuels ; toutes les {} s : la caméra hors antenne, un input virtuel en Preview (son préréglage doit arriver, une fois, en moins de {} s ; s'il y était déjà, retenu, il part quand la caméra quitte l'antenne), à l'antenne {} s après, l'autre en Preview {} s après (caméra à l'antenne : rien ne doit partir, le rappel est retenu), un pan de {} ms à l'antenne.\n",
         CYCLE.as_secs(),
         RECALL_WITHIN.as_secs(),
         ON_AIR_AT.as_secs(),
@@ -349,6 +364,11 @@ pub fn write_report(s: &mut String, r: &PtzLoadReport) {
         s,
         "| **Rappels reçus** (caméra hors antenne) | **{} sur {}** |",
         r.recalls_received, r.recalls_expected
+    );
+    let _ = writeln!(
+        s,
+        "| ↳ dont retenus au cycle d'avant, envoyés quand la caméra quitte l'antenne | {} sur {} |",
+        r.released_received, r.released_expected
     );
     let _ = writeln!(
         s,

@@ -289,15 +289,16 @@ impl State {
 
     /// After every command and event (ADR 0018 § 7): a virtual input just put in Preview
     /// sends its camera to its preset, once; if the camera is on air, nothing is sent and the
-    /// recall waits for the operator's confirmation ([`State::ptz_held`]). `true` if the
-    /// state changed.
+    /// recall waits for the operator's confirmation ([`State::ptz_held`]), or until the camera
+    /// leaves the air: it is then sent, once (decision of the maintainer, 2026-11-28). `true`
+    /// if the state changed.
     pub(crate) fn ptz_follow_preview(
         &mut self,
         before: Option<InputId>,
         io: &mut Vec<IoRequest>,
     ) -> bool {
         if self.preview == before {
-            return false;
+            return self.ptz_release_held(io);
         }
         let held = self.ptz_held.take();
         let view = self
@@ -319,6 +320,30 @@ impl State {
             }
         }
         held != self.ptz_held
+    }
+
+    /// The recall held for the view in Preview is sent once its camera is off air. `true` if
+    /// it was.
+    fn ptz_release_held(&mut self, io: &mut Vec<IoRequest>) -> bool {
+        let Some(view) = self.ptz_held else {
+            return false;
+        };
+        let Some(InputSpec::PtzView { preset, .. }) = self.input(view).map(|i| &i.spec) else {
+            return false;
+        };
+        let preset = *preset;
+        let Some(camera) = self.ptz_camera_of(view) else {
+            return false;
+        };
+        if self.ptz_on_air(camera) {
+            return false;
+        }
+        self.ptz_held = None;
+        io.push(IoRequest::Ptz {
+            input: camera,
+            command: ViscaCommand::PresetRecall(preset),
+        });
+        true
     }
 
     /// The camera of a virtual input being added must exist (ADR 0018 § 7).
@@ -592,6 +617,38 @@ mod tests {
         s.apply(&Command::SetPreview { input: close }).unwrap();
         assert_eq!(s.ptz_held, Some(close));
         s.apply(&Command::SetPreview { input: cam2 }).unwrap();
+        assert_eq!(s.ptz_held, None);
+    }
+
+    /// A recall held for the view in Preview is sent, once, when its camera leaves the air
+    /// (decision of the maintainer, 2026-11-28): from Program, then from an overlay.
+    #[test]
+    fn a_held_recall_is_sent_when_its_camera_leaves_the_air() {
+        let (mut s, cam1, cam2, color) = show();
+        let wide = add_view(&mut s, cam1, 1);
+        let close = add_view(&mut s, cam1, 2);
+        s.apply(&Command::CutDirect { input: close }).unwrap();
+        s.apply(&Command::SetPreview { input: wide }).unwrap();
+        assert_eq!(s.ptz_held, Some(wide));
+
+        let io = s.apply(&Command::CutDirect { input: cam2 }).unwrap();
+        assert_eq!(recalls(&io), [(cam1, preset(1))], "off air: sent");
+        assert_eq!(s.ptz_held, None);
+        assert_eq!(s.preview, Some(wide), "the Preview is untouched");
+        let io = s.apply(&Command::CutDirect { input: color }).unwrap();
+        assert!(recalls(&io).is_empty(), "once");
+
+        // Its camera in an overlay: held, then sent when the overlay goes.
+        let channel = vma_core::OverlayChannel::ALL[0];
+        s.apply(&Command::OverlayIn {
+            channel,
+            input: cam1,
+        })
+        .unwrap();
+        s.apply(&Command::SetPreview { input: close }).unwrap();
+        assert_eq!(s.ptz_held, Some(close));
+        let io = s.apply(&Command::OverlayOff { channel }).unwrap();
+        assert_eq!(recalls(&io), [(cam1, preset(2))]);
         assert_eq!(s.ptz_held, None);
     }
 
