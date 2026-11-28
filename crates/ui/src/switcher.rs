@@ -21,6 +21,7 @@ use icons::Icon;
 
 mod about;
 mod api_settings;
+mod guest;
 mod html_input;
 mod icons;
 mod mixer;
@@ -944,6 +945,7 @@ impl Switcher {
                 ui.close();
             }
             self.html_menu_entry(ui, view);
+            self.guest_menu_entry(ui, view);
         });
         if unavailable.is_some() {
             ui.label(
@@ -1203,6 +1205,7 @@ impl Switcher {
                 self.capture_audio_setting(ui, view, id, audio.as_ref());
             }
             self.ptz_settings(ui, view, input);
+            self.guest_settings(ui, view, input);
             if let Some(playback) = input.playback {
                 let mut looping = playback.looping;
                 if ui

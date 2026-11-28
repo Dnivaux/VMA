@@ -38,6 +38,17 @@ l'antenne) ; un input virtuel : `{"AddInput":{"spec":{"PtzView":{"camera":"<clé
 L'état (adresse, préréglages enregistrés, liaison) est dans `inputs[n].ptz` de `GET /state`,
 le rappel en attente dans `ptz_held`. Test : `native::ptz_commands`.
 
+Invités à distance (Phase 7B, ADR 0019, [`guests.md`](guests.md)) :
+- **Ajouter** : `{"AddInput":{"spec":{"Guest":{"token":"<32 caractères hexadécimaux>"}},"name":"Invitée"}}`.
+  C'est le client qui tire le lien, 128 bits aléatoires, un par invité ; il le garde pour le
+  donner à l'invité, car le lien n'est jamais relu par l'API.
+- **Changer le lien** : `{"SetGuestLink":{"input":5,"token":"<nouveau lien>"}}`. Avec
+  `"token":""`, le lien est révoqué. Dans les deux cas, la session en cours s'arrête.
+- **Dans `GET /state`** : le lien est écrit `***`, et l'état de l'invité est le `status` de
+  son input.
+- **Pour l'invité** : la page `https://<machine>:8443/invite/<lien>`, ou, pour un logiciel
+  d'émission, l'URL WHIP `https://<machine>:8443/whip` avec le lien en jeton Bearer.
+
 | Code | Corps | Quand |
 |---|---|---|
 | 200 | `{"id": 17, "result": "ok"}` | appliquée |
@@ -50,7 +61,7 @@ Corps de 1 Mio au plus (un `LoadProject` complet y tient).
 
 ## `GET /state`
 L'état complet en JSON (`vma_engine::State` sérialisé, `version` comprise). Les secrets
-(clés de stream, phrases SRT) y sont écrits `***`. Ses champs suivent ceux du moteur : un
+(clés de stream, phrases SRT, liens des invités) y sont écrits `***`. Ses champs suivent ceux du moteur : un
 client doit ignorer ceux qu'il ne connaît pas.
 
 ## `GET /tally`

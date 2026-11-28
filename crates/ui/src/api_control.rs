@@ -30,6 +30,10 @@ pub struct ApiControl {
     /// The doors of the guests (ADR 0019): the guests' server runs on the APIs' runtime,
     /// even with `--no-api` (it is no control API).
     guests: Option<vma_engine::GuestDoors>,
+    /// What the guests' server is, read at each view.
+    guest_status: vma_api::ServerStatus,
+    /// This machine's address on its network, for the guests' links.
+    guest_host: String,
 }
 
 impl std::fmt::Debug for ApiControl {
@@ -65,6 +69,8 @@ impl ApiControl {
             state,
             status: ApiStatus::default(),
             guests,
+            guest_status: vma_api::ServerStatus::Off,
+            guest_host: local_address(),
         };
         control.restart();
         control
@@ -121,11 +127,31 @@ impl ApiControl {
         self.restart();
     }
 
-    pub fn view(&self) -> ApiView<'_> {
+    pub fn view(&mut self) -> ApiView<'_> {
+        self.guest_status = self
+            .api
+            .as_ref()
+            .map_or(vma_api::ServerStatus::Off, Api::guest_status);
         ApiView {
             settings: self.settings,
             status: &self.status,
             enabled: self.enabled,
+            guests: &self.guest_status,
+            guest_host: &self.guest_host,
         }
     }
+}
+
+/// This machine's address on the network it reaches others by: the local end of a UDP socket
+/// "connected" to a public address (nothing is sent). `localhost` without a network.
+fn local_address() -> String {
+    std::net::UdpSocket::bind(("0.0.0.0", 0))
+        .and_then(|socket| {
+            socket.connect(("192.0.2.1", 9))?;
+            socket.local_addr()
+        })
+        .map(|a| a.ip())
+        .ok()
+        .filter(|ip| !ip.is_unspecified())
+        .map_or_else(|| "localhost".to_owned(), |ip| ip.to_string())
 }

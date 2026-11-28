@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>VMA — invité</title>
+<link rel="stylesheet" href="/guest/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Invité</h1>
+    <p id="state" role="status" aria-live="polite">Préparation de la caméra…</p>
+  </header>
+  <section class="screens">
+    <figure>
+      <video id="me" autoplay muted playsinline></video>
+      <figcaption>Vous</figcaption>
+    </figure>
+    <figure id="show-box" hidden>
+      <video id="show" autoplay playsinline></video>
+      <figcaption>L'émission</figcaption>
+    </figure>
+  </section>
+  <section class="controls">
+    <label>Caméra <select id="camera"></select></label>
+    <label>Micro <select id="microphone"></select></label>
+    <div class="meter" aria-hidden="true"><div id="level"></div></div>
+    <div class="buttons">
+      <button id="join" type="button" disabled>Rejoindre</button>
+      <button id="leave" type="button" hidden>Quitter</button>
+      <button id="mute" type="button" hidden aria-pressed="false">Couper le micro</button>
+    </div>
+  </section>
+  <p class="help">Utilisez un casque si vous en avez un. Votre propre voix ne vous est pas renvoyée.</p>
+</main>
+<script src="/guest/guest.js"></script>
+</body>
+</html>

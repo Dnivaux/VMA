@@ -49,6 +49,38 @@ est décrit dans [`io-gst.md`](io-gst.md) § « Phase 7B ».
   | `POST /whep/<lien>` (ou `POST /whep` avec le lien en Bearer), puis `DELETE /whep/<lien>/<session>` | le retour de l'invité (Program et *mix-minus*), avec les mêmes réponses et son propre guichet : l'invité envoie et reçoit en même temps |
 - **Logs** : par input et par numéro de session, **jamais avec le lien**.
 
+## Page de l'invité et interface (étape 7B.5)
+- **Page** (`vma-api` `guest_page/`, embarquée, en français) : `GET /invite/<lien>`, `404`
+  pour un lien inconnu ou révoqué.
+  - En-têtes stricts : seulement ce serveur (CSP), aucun référent (le lien ne part pas
+    ailleurs), rien en cache, caméra et micro pour cette page seulement.
+  - L'invité voit l'aperçu de sa caméra et un vumètre de son micro, et choisit la caméra et
+    le micro.
+  - « Rejoindre » ouvre l'envoi (WHIP) puis le retour (WHEP), et l'émission s'affiche avec
+    son son. On a ensuite « Couper le micro » et « Quitter » (`DELETE` des deux sessions).
+  - Annulation d'écho, réduction du bruit et gain automatique du navigateur sont actifs :
+    le micro ne renvoie pas le retour.
+  - Une coupure (ICE `failed`, `disconnected` plus de 3 s, `409`, `503`) fait rappeler
+    toutes les 2 s jusqu'à « Quitter ». Un lien révoqué (`404`) le dit et s'arrête.
+  - Changer de caméra ou de micro en cours de session remplace la piste, sans couper la
+    session.
+  - `#rejoindre` à la fin du lien rejoint tout de suite (ordinateur sans personne devant,
+    tests).
+- **Interface** :
+  - « Ajouter un input → Invité à distance » (grisé au-delà de 4) crée l'input « Invité
+    N » avec son lien.
+  - Dans les réglages de l'input, la section « Invité » donne :
+    - son état : en attente, connecté, ou déconnecté (en attente de son retour) ;
+    - le lien `https://<adresse de cette machine>:<port>/invite/<lien>` et « Copier le
+      lien », avec une note sur l'avertissement de certificat à accepter une fois ;
+    - « Nouveau lien » et « Révoquer » ;
+    - l'état du serveur des invités, s'il n'a pas démarré.
+  - L'adresse est celle par laquelle cette machine joint le réseau : l'extrémité locale
+    d'un socket UDP « connecté », sans rien envoyer.
+- **API compat** : `type="VideoCall"` et `callConnected="True|False"`, tels qu'un exemple
+  XML public du forum des utilisateurs de la référence les montre. Ils ne sont pas dans son
+  aide.
+
 ## Retour vers l'invité (étape 7B.4, `io-gst` `guest_return.rs`)
 - **Ce que l'invité reçoit** : par WHEP, le **Program en 1280×720** et son ***mix-minus***
   (le Master sans sa voix, ADR 0007, amendement du 2026-11-28).
@@ -82,4 +114,7 @@ est décrit dans [`io-gst.md`](io-gst.md) § « Phase 7B ».
 | **G6** : un invité (client WHIP de test, VP8 + Opus à 25p) est synchro à une image près dans un enregistrement du Program : 0 à 1,8 ms en moyenne sur 6 essais (machine de dev) | `io-gst` `outputs::tests::a_guest_is_in_sync_to_a_frame` | CI (Linux ; Windows : ignoré, comme C9) |
 | **G7** : l'invité reçoit le Program en 1280×720 (H264, 199 images en 4 s) et son *mix-minus* : les bips à 1 kHz de l'autre input, pas son propre 440 Hz (environ 73 dB d'écart), alors que ce 440 Hz est bien dans le mix | `io-gst` `outputs::tests::a_guest_receives_the_program_and_its_mix_minus` | CI (Linux ; Windows : ignoré, temps réel sur WARP) |
 | Lecteur sans H264 : le retour en VP8 | `io-gst` `outputs::tests::a_guest_without_h264_receives_vp8` | CI (Linux) |
+| Page de l'invité avec un vrai navigateur (Chromium sans fenêtre, fausse caméra, certificat auto-signé accepté) : l'input invité passe en direct et son retour vit, sans boucle de reconnexion | `vma` `tests/guest_page.rs` `a_browser_guest_joins_and_receives_the_show` | ignoré (Chromium) : machine de dev |
+| UI : « Invité à distance » ajoute un invité avec son lien ; ses réglages donnent le lien à copier, « Nouveau lien », « Révoquer » | `ui` `switcher::{a_guest_is_added_with_a_link_of_its_own, a_guest_link_is_copied_renewed_or_revoked}` | CI |
+| API compat : `VideoCall`, `callConnected`, le lien jamais écrit | `vma-api` `compat::xml::tests::a_guest_is_a_video_call` | CI |
 | *Mix-minus* : le Master sans la tranche de l'invité, après le fader du Master ; un invité sans son entend tout | `audio` `mixer::tests::a_mix_minus_is_the_master_without_its_strip` ; `engine` `audio::tests::a_guest_hears_the_master_without_itself` | CI |

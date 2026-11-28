@@ -235,6 +235,11 @@ fn harness_on(state: State, render: bool) -> Harness<'static, Rig> {
                     settings: rig.api_settings,
                     status: &rig.api_status,
                     enabled: true,
+                    guests: &vma_api::ServerStatus::Listening(std::net::SocketAddr::from((
+                        [0, 0, 0, 0],
+                        8443,
+                    ))),
+                    guest_host: "192.0.2.10",
                 },
             };
             rig.api_requests.extend(rig.switcher.take_api_request());
@@ -2919,6 +2924,90 @@ fn a_camera_on_air_moves_only_once_confirmed() {
                 preset: two,
                 confirmed: true
             }
+        }]
+    );
+}
+
+/// The guest a test adds to [`state`]: the state, its link, its id and number.
+fn guest_state() -> (State, String, vma_core::InputId, u32) {
+    let mut state = state();
+    let token = vma_engine::new_guest_token().unwrap();
+    let link = token.expose().unwrap().to_owned();
+    state
+        .apply(&Command::AddInput {
+            spec: InputSpec::Guest { token },
+            name: Some("Invitée".into()),
+        })
+        .unwrap();
+    let guest = state.inputs.last().unwrap().id;
+    let number = u32::try_from(state.number(guest).unwrap()).unwrap();
+    (state, link, guest, number)
+}
+
+/// 7B.5: « Ajouter → Invité à distance » adds a guest with a link of its own.
+#[test]
+fn a_guest_is_added_with_a_link_of_its_own() {
+    let mut h = harness(state());
+    h.get_by_label("Ajouter un input").click();
+    h.run();
+    h.get_by_label("Invité à distance").click();
+    h.run();
+    let sent = h.state().sent();
+    let [
+        Command::AddInput {
+            spec: InputSpec::Guest { token },
+            name,
+        },
+    ] = sent.as_slice()
+    else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(name.as_deref(), Some("Invité 1"));
+    let token = token.expose().unwrap();
+    assert!(
+        token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{token}"
+    );
+}
+
+/// 7B.5: the settings of a guest give its link to copy (this machine's address, the server's
+/// port), a new link, or none.
+#[test]
+fn a_guest_link_is_copied_renewed_or_revoked() {
+    let (state, link, guest, number) = guest_state();
+    let mut h = harness(state);
+    open_settings(&mut h, number);
+    assert!(h.query_by_label("En attente de l'invité").is_some());
+    let url = format!("https://192.0.2.10:8443/invite/{link}");
+    assert!(
+        h.query_all_by_value(&url).next().is_some(),
+        "the link is shown"
+    );
+    h.get_by_label("Copier le lien").click();
+    // The copy is in the output of the frame that sees the click.
+    h.step();
+    let copied = h
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .any(|c| matches!(c, egui::OutputCommand::CopyText(text) if *text == url));
+    assert!(copied, "{:?}", h.output().platform_output.commands);
+    h.get_by_label("Nouveau lien").click();
+    h.run();
+    let sent = h.state().sent();
+    let [Command::SetGuestLink { input, token }] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(*input, guest);
+    assert_ne!(token.expose(), Some(link.as_str()), "another link");
+    h.get_by_label("Révoquer").click();
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [Command::SetGuestLink {
+            input: guest,
+            token: vma_engine::Secret::none()
         }]
     );
 }

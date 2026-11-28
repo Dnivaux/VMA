@@ -5334,6 +5334,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui-wgpu",
+ "pollster 1.0.1",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",

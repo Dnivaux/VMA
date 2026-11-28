@@ -51,8 +51,8 @@ fn kind(spec: &InputSpec) -> &'static str {
         InputSpec::Replay { .. } => "Replay",
         // The picture of a camera.
         InputSpec::PtzView { .. } => "Capture",
-        // A remote guest (7B): the reference's name for its call inputs, to check word for
-        // word in its public help with the rest of 7B's compat (ROADMAP).
+        // A remote guest (7B): the reference's name for its call inputs, as a public XML
+        // sample of its users' forum shows it (2026-11-28; not in its help).
         InputSpec::Guest { .. } => "VideoCall",
     }
 }
@@ -222,6 +222,13 @@ pub fn state_tree(state: &State) -> Element {
             .attr("meterF2", 0)
             .attr("gainDb", 0)
             .attr("selectedIndex", 1);
+        // Whether the guest is connected (same public sample): `state` stays « Running ».
+        if matches!(input.spec, InputSpec::Guest { .. }) {
+            element = element.attr(
+                "callConnected",
+                yes(matches!(input.status, InputStatus::Live { .. })),
+            );
+        }
         element.text = Some(input.name.clone());
         if matches!(input.spec, InputSpec::Replay { .. }) {
             element = element.child(replay(state));
@@ -373,5 +380,27 @@ mod tests {
             "A&amp;B &lt;&quot;c&quot;&gt; &apos;d&apos;"
         );
         assert_eq!(escape("bell\u{7}"), "bell");
+    }
+
+    /// A guest is a `VideoCall` input; `callConnected` tells whether its guest is there, and
+    /// its link never appears.
+    #[test]
+    fn a_guest_is_a_video_call() {
+        let mut state = State::new(vma_engine::Format {
+            rate: vma_core::FrameRate::FPS_50,
+            resolution: vma_core::Resolution::HD_1080,
+        });
+        let token = vma_engine::new_guest_token().unwrap();
+        let link = token.expose().unwrap().to_owned();
+        state
+            .apply(&vma_engine::Command::AddInput {
+                spec: InputSpec::Guest { token },
+                name: Some("Invitée".into()),
+            })
+            .unwrap();
+        let xml = state_xml(&state);
+        assert!(xml.contains(r#"type="VideoCall""#), "{xml}");
+        assert!(xml.contains(r#"callConnected="False""#), "{xml}");
+        assert!(!xml.contains(&link));
     }
 }

@@ -10,6 +10,9 @@
 //!   its return (the Program and its mix-minus, ADR 0019 § 4), the same answers; `DELETE
 //!   /whep/<link>/<session>` ends it.
 //! - No trickle ICE: `PATCH` gets `405` (RFC 9725 allows it).
+//! - `GET /invite/<link>`: the guest's page (`guest_page/`, embedded): camera and microphone
+//!   by WHIP, the show by WHEP. Strict headers: nothing but this server, no referrer (the
+//!   link never leaves in one), nothing cached.
 //!
 //! A link is never logged nor written: requests are logged by their input only.
 //! The certificate is the operator's, or one VMA makes once and keeps (self-signed: the
@@ -24,7 +27,7 @@ use axum::Router;
 use axum::extract::{DefaultBodyLimit, Path as UrlPath, State as Extract};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, post};
+use axum::routing::{delete, get, post};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot};
 use tokio_rustls::TlsAcceptor;
@@ -228,8 +231,57 @@ impl Way {
     }
 }
 
+const PAGE: &str = include_str!("guest_page/index.html");
+const SCRIPT: &str = include_str!("guest_page/guest.js");
+const STYLE: &str = include_str!("guest_page/style.css");
+
+/// Headers of every file of the guest's page.
+fn page_headers(content_type: &'static str) -> [(header::HeaderName, &'static str); 6] {
+    [
+        (header::CONTENT_TYPE, content_type),
+        (
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
+             media-src 'self' blob: mediastream:; img-src 'self' data:; base-uri 'none'; \
+             form-action 'none'; frame-ancestors 'none'",
+        ),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (header::CACHE_CONTROL, "no-store"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (
+            header::HeaderName::from_static("permissions-policy"),
+            "camera=(self), microphone=(self)",
+        ),
+    ]
+}
+
+/// The guest's page, for a link that finds its guest.
+async fn page(Extract(guests): Extract<Guests>, UrlPath(link): UrlPath<String>) -> Response {
+    match guests.state.load().guest_by_token(&link) {
+        Some(input) => {
+            tracing::info!(%input, "guest page");
+            (page_headers("text/html; charset=utf-8"), PAGE).into_response()
+        }
+        None => (
+            StatusCode::NOT_FOUND,
+            page_headers("text/plain; charset=utf-8"),
+            "Ce lien d'invité n'est pas (ou plus) valable.",
+        )
+            .into_response(),
+    }
+}
+
 fn router(guests: Guests) -> Router {
     Router::new()
+        .route("/invite/{link}", get(page))
+        .route(
+            "/guest/guest.js",
+            get(|| async { (page_headers("text/javascript; charset=utf-8"), SCRIPT) }),
+        )
+        .route(
+            "/guest/style.css",
+            get(|| async { (page_headers("text/css; charset=utf-8"), STYLE) }),
+        )
         .route(
             "/whip",
             post(|g, h, b| offer_with_bearer(g, h, b, Way::Whip)),

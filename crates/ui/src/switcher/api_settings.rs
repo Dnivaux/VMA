@@ -13,6 +13,9 @@ pub struct ApiView<'a> {
     pub status: &'a ApiStatus,
     /// `false`: VMA was started with `--no-api`.
     pub enabled: bool,
+    /// The guests' server (ADR 0019), and the address of this machine its links give.
+    pub guests: &'a vma_api::ServerStatus,
+    pub guest_host: &'a str,
 }
 
 impl ApiView<'static> {
@@ -23,6 +26,8 @@ impl ApiView<'static> {
             settings: ApiSettings::default(),
             status: NONE.get_or_init(ApiStatus::default),
             enabled: false,
+            guests: &vma_api::ServerStatus::Off,
+            guest_host: "localhost",
         }
     }
 }
