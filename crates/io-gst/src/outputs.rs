@@ -2040,6 +2040,134 @@ mod tests {
         );
     }
 
+    /// Power of `samples` (48 kHz) at `hz`, normalised.
+    fn tone_power(samples: &[f32], hz: f64) -> f64 {
+        let w = std::f64::consts::TAU * hz / 48_000.0;
+        let (re, im) = samples
+            .iter()
+            .enumerate()
+            .fold((0.0, 0.0), |(re, im), (n, &x)| {
+                let a = w * n as f64;
+                (re + f64::from(x) * a.cos(), im - f64::from(x) * a.sin())
+            });
+        (re * re + im * im) / (samples.len() as f64).powi(2)
+    }
+
+    /// An engine with a sync source (1 kHz beeps) and a guest sending a 440 Hz tone, both
+    /// heard whatever is on air; a WHEP client receives the guest's return for 4 s.
+    fn guest_return(vp8_only: bool) -> (crate::whip_client::Received, f32) {
+        use crate::whip_client::{TEST_VIDEO, WhepClient, WhipClient};
+        let master = FrameRate::FPS_50;
+        let (mut engine, _device) = spawn_engine_with(EngineConfig {
+            rate: master,
+            stream_clock: Some(crate::stream_clock()),
+            ..EngineConfig::default()
+        });
+        let io = IoRuntime::start(engine.take_io_port().unwrap()).unwrap();
+        let state = engine.state();
+        let spec = vma_engine::InputSpec::Guest {
+            token: vma_engine::new_guest_token().unwrap(),
+        };
+        let beeping = sync_source(FrameRate::FPS_25, 0, 0);
+        for spec in [beeping.clone(), spec.clone()] {
+            send(&engine, Command::AddInput { spec, name: None });
+        }
+        let end = Instant::now() + Duration::from_secs(5);
+        let (beeps, guest) = loop {
+            let s = state.load();
+            let find = |spec: &vma_engine::InputSpec| {
+                s.inputs.iter().find(|i| i.spec == *spec).map(|i| i.id)
+            };
+            if let (Some(b), Some(g)) = (find(&beeping), find(&spec)) {
+                break (b, g);
+            }
+            assert!(Instant::now() < end, "inputs not added");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        for input in [beeps, guest] {
+            send(&engine, Command::SetAudioFollowVideo { input, on: false });
+        }
+        let door = engine.guest_doors().door(guest);
+        let _whip = WhipClient::start(
+            TEST_VIDEO,
+            Some("audiotestsrc is-live=true wave=sine freq=440 volume=0.3"),
+            |offer| {
+                door.offer(offer, Duration::from_secs(15))
+                    .map(|(_, answer)| answer)
+                    .map_err(|e| e.to_string())
+            },
+        )
+        .unwrap();
+        let back = engine.guest_doors().return_door(guest);
+        let whep = WhepClient::start(vp8_only, |offer| {
+            back.offer(offer, Duration::from_secs(15))
+                .map(|(_, answer)| answer)
+                .map_err(|e| e.to_string())
+        })
+        .unwrap();
+        std::thread::sleep(Duration::from_secs(4));
+        let received = whep.received();
+        // The guest's sound is in the mix (after its fader, sent to the Master by default).
+        let heard = engine
+            .audio_meters()
+            .read(vma_engine::Level::Input(guest))
+            .map_or(0.0, |[_, post]| post.rms[0]);
+        drop(whep);
+        drop(engine);
+        drop(io);
+        (received, heard)
+    }
+
+    /// G7 (ADR 0019 § 4, question C): a guest receives by WHEP the Program at 1280×720, in
+    /// H264, and its mix-minus: the 1 kHz beeps of the other input, not its own 440 Hz.
+    #[test]
+    #[cfg_attr(
+        windows,
+        ignore = "Windows CI (WARP, 2 cores): two encoders and four WebRTC pipelines in real time"
+    )]
+    fn a_guest_receives_the_program_and_its_mix_minus() {
+        let (received, heard) = guest_return(false);
+        let caps = received.caps.clone().unwrap_or_default();
+        eprintln!(
+            "{} pictures, {caps}, {} samples",
+            received.pictures,
+            received.sound.len()
+        );
+        assert!(heard > 0.05, "the guest's tone is in the mix: rms {heard}");
+        assert!(received.pictures >= 100, "{} pictures", received.pictures);
+        assert!(
+            caps.contains("width=(int)1280") && caps.contains("height=(int)720"),
+            "{caps}"
+        );
+        let last = received.sound.len().saturating_sub(96_000);
+        let sound = &received.sound[last..];
+        assert!(sound.len() >= 48_000, "{} samples", sound.len());
+        let (own, show) = (tone_power(sound, 440.0), tone_power(sound, 1_000.0));
+        eprintln!("440 Hz {own:.3e}, 1 kHz {show:.3e}");
+        assert!(show > 1e-5, "the show's beeps are heard: {show:.3e}");
+        assert!(
+            own * 100.0 < show,
+            "its own voice is not: 440 Hz {own:.3e}, 1 kHz {show:.3e}"
+        );
+    }
+
+    /// A guest's player without H264 gets the return in VP8.
+    #[test]
+    #[cfg_attr(
+        windows,
+        ignore = "Windows CI (WARP, 2 cores): two encoders and four WebRTC pipelines in real time"
+    )]
+    fn a_guest_without_h264_receives_vp8() {
+        let (received, _) = guest_return(true);
+        let caps = received.caps.clone().unwrap_or_default();
+        assert!(
+            received.pictures >= 100,
+            "{} pictures, {caps}",
+            received.pictures
+        );
+        assert!(caps.contains("width=(int)1280"), "{caps}");
+    }
+
     fn sync_snapshot_of(
         (sync, dir, _): (crate::SyncSnapshot, PathBuf, PathBuf),
     ) -> crate::SyncSnapshot {

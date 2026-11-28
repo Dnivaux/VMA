@@ -55,7 +55,7 @@ impl Pick {
     }
 
     /// The caps of the receiving transceiver (the codec preferences of the answer).
-    fn caps(&self) -> gst::Caps {
+    pub(crate) fn caps(&self) -> gst::Caps {
         let pt = i32::try_from(self.pt).unwrap_or(96);
         let mut caps = match &self.codec {
             Codec::Vp8 => gst::Structure::builder("application/x-rtp")
@@ -92,7 +92,19 @@ impl Pick {
 }
 
 /// Our codec in each audio / video m-line of `offer`; an error if there is no video we take.
+/// Which way a session goes: what a guest sends (VP8 first: every browser sends it), or what
+/// it receives (H264 first: the return is encoded once, by the hardware when there is one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Way {
+    FromGuest,
+    ToGuest,
+}
+
 pub(crate) fn picks(offer: &gst_sdp::SDPMessageRef) -> Result<Vec<Pick>, String> {
+    picks_for(offer, Way::FromGuest)
+}
+
+pub(crate) fn picks_for(offer: &gst_sdp::SDPMessageRef, way: Way) -> Result<Vec<Pick>, String> {
     let mut picks = Vec::new();
     for media in offer.medias() {
         let video = match media.media() {
@@ -138,10 +150,12 @@ pub(crate) fn picks(offer: &gst_sdp::SDPMessageRef) -> Result<Vec<Pick>, String>
                 .map(|(pt, _)| *pt)
         };
         let chosen = if video {
-            with("VP8/90000")
-                .next()
-                .map(|pt| (Codec::Vp8, pt))
-                .or_else(|| h264(with("H264/90000"), fmtp))
+            let vp8 = || with("VP8/90000").next().map(|pt| (Codec::Vp8, pt));
+            let h264 = || h264(with("H264/90000"), fmtp);
+            match way {
+                Way::FromGuest => vp8().or_else(h264),
+                Way::ToGuest => h264().or_else(vp8),
+            }
         } else {
             with("OPUS/48000/2").next().map(|pt| (Codec::Opus, pt))
         };
@@ -187,7 +201,7 @@ fn h264<'a>(pts: impl Iterator<Item = u32>, fmtp: impl Fn(u32) -> &'a str) -> Op
         })
 }
 
-fn parse(sdp: &str) -> Result<gst_sdp::SDPMessage, String> {
+pub(crate) fn parse(sdp: &str) -> Result<gst_sdp::SDPMessage, String> {
     gst_sdp::SDPMessage::parse_buffer(sdp.as_bytes()).map_err(|e| format!("not SDP: {e}"))
 }
 

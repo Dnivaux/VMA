@@ -37,6 +37,8 @@ pub enum GuestRefusal {
 #[derive(Debug, Clone, Default)]
 pub struct GuestDoors {
     doors: Arc<Mutex<HashMap<InputId, GuestDoor>>>,
+    /// The doors of the guests' return (WHEP, ADR 0019 § 4): the guest's offer to receive.
+    returns: Arc<Mutex<HashMap<InputId, GuestDoor>>>,
 }
 
 impl GuestDoors {
@@ -52,15 +54,39 @@ impl GuestDoors {
         doors.get(&input).cloned()
     }
 
-    /// Closes the door of `input` (input removed, link revoked): its session ends, a waiting
-    /// offer is refused, and later offers too.
+    /// The door of `input`'s return, opened if it was not.
+    pub fn return_door(&self, input: InputId) -> GuestDoor {
+        let mut doors = self.returns.lock().unwrap_or_else(PoisonError::into_inner);
+        doors.entry(input).or_default().clone()
+    }
+
+    /// The door of `input`'s return if it is open.
+    pub fn get_return(&self, input: InputId) -> Option<GuestDoor> {
+        let doors = self.returns.lock().unwrap_or_else(PoisonError::into_inner);
+        doors.get(&input).cloned()
+    }
+
+    /// Closes the doors of `input` (input removed): its sessions end, a waiting offer is
+    /// refused, and later offers too.
     pub fn close(&self, input: InputId) {
-        let door = {
-            let mut doors = self.doors.lock().unwrap_or_else(PoisonError::into_inner);
-            doors.remove(&input)
-        };
-        if let Some(door) = door {
-            door.close();
+        for map in [&self.doors, &self.returns] {
+            let door = {
+                let mut doors = map.lock().unwrap_or_else(PoisonError::into_inner);
+                doors.remove(&input)
+            };
+            if let Some(door) = door {
+                door.close();
+            }
+        }
+    }
+
+    /// Ends the sessions of `input` (its link changed); its doors stay open.
+    pub fn kick(&self, input: InputId) {
+        for door in [self.get(input), self.get_return(input)]
+            .into_iter()
+            .flatten()
+        {
+            door.kick();
         }
     }
 }

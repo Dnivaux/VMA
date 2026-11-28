@@ -184,3 +184,186 @@ impl Drop for WhipClient {
         let _ = self.pipeline.set_state(gst::State::Null);
     }
 }
+
+/// What a [`WhepClient`] received.
+#[derive(Debug, Default)]
+pub struct Received {
+    /// Pictures decoded, and the caps of the last one.
+    pub pictures: u64,
+    pub caps: Option<String>,
+    /// The sound decoded, mono 48 kHz (the left channel), as it came.
+    pub sound: Vec<f32>,
+}
+
+/// A WHEP client (ADR 0019 § 4), for the tests: it stands in for a guest's player. It offers
+/// to receive H264 (constrained baseline, mode 1) and VP8, or VP8 only, and Opus; decodes what
+/// comes and keeps it ([`Self::received`]).
+#[derive(Debug)]
+pub struct WhepClient {
+    pipeline: gst::Pipeline,
+    received: std::sync::Arc<std::sync::Mutex<Received>>,
+}
+
+impl WhepClient {
+    pub fn start(
+        vp8_only: bool,
+        post: impl FnOnce(String) -> Result<String, String>,
+    ) -> Result<Self, IoError> {
+        use gstreamer_app as gst_app;
+        let pipeline = gst::Pipeline::new();
+        let webrtc = gst::ElementFactory::make("webrtcbin")
+            .property_from_str("bundle-policy", "max-bundle")
+            .build()
+            .map_err(error)?;
+        pipeline.add(&webrtc).map_err(error)?;
+        let vp8 = "application/x-rtp,media=video,encoding-name=VP8,clock-rate=90000,payload=96";
+        let h264 = "application/x-rtp,media=video,encoding-name=H264,clock-rate=90000,payload=102,\
+                    packetization-mode=(string)1,profile-level-id=(string)42e01f,\
+                    level-asymmetry-allowed=(string)1";
+        let video: gst::Caps = if vp8_only {
+            vp8.parse().map_err(error)?
+        } else {
+            format!("{h264}; {vp8}").parse().map_err(error)?
+        };
+        let audio: gst::Caps = "application/x-rtp,media=audio,encoding-name=OPUS,clock-rate=48000,\
+                                encoding-params=(string)2,payload=111"
+            .parse()
+            .map_err(error)?;
+        for caps in [video, audio] {
+            webrtc.emit_by_name::<gst_webrtc::WebRTCRTPTransceiver>(
+                "add-transceiver",
+                &[&gst_webrtc::WebRTCRTPTransceiverDirection::Recvonly, &caps],
+            );
+        }
+        let received = std::sync::Arc::new(std::sync::Mutex::new(Received::default()));
+        let weak = pipeline.downgrade();
+        let shared = std::sync::Arc::clone(&received);
+        webrtc.connect_pad_added(move |_, pad| {
+            let Some(pipeline) = weak.upgrade() else {
+                return;
+            };
+            // Audio or video is known once decoded: the RTP pad may come before its caps.
+            let Ok(decode) = gst::ElementFactory::make("decodebin").build() else {
+                return;
+            };
+            if pipeline.add(&decode).is_err() || decode.sync_state_with_parent().is_err() {
+                return;
+            }
+            let weak = pipeline.downgrade();
+            let shared = std::sync::Arc::clone(&shared);
+            decode.connect_pad_added(move |_, decoded| {
+                let Some(pipeline) = weak.upgrade() else {
+                    return;
+                };
+                let audio_stream = decoded
+                    .current_caps()
+                    .unwrap_or_else(|| decoded.query_caps(None))
+                    .structure(0)
+                    .is_some_and(|s| s.name().starts_with("audio/"));
+                let tail = if audio_stream {
+                    "audioconvert ! audioresample \
+                     ! audio/x-raw,format=F32LE,rate=48000,channels=1 ! appsink name=sink sync=false"
+                } else {
+                    "videoconvert ! appsink name=sink sync=false"
+                };
+                let Ok(bin) = gst::parse::bin_from_description(tail, true) else {
+                    return;
+                };
+                let sink = bin
+                    .by_name("sink")
+                    .and_then(|e| e.downcast::<gst_app::AppSink>().ok());
+                if pipeline.add(&bin).is_err() || bin.sync_state_with_parent().is_err() {
+                    return;
+                }
+                if let Some(target) = bin.static_pad("sink") {
+                    let _ = decoded.link(&target);
+                }
+                let Some(sink) = sink else {
+                    return;
+                };
+                let shared = std::sync::Arc::clone(&shared);
+                sink.set_callbacks(
+                    gst_app::AppSinkCallbacks::builder()
+                        .new_sample(move |sink| {
+                            let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                            let mut r =
+                                shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                            if audio_stream {
+                                if let Some(map) =
+                                    sample.buffer().and_then(|b| b.map_readable().ok())
+                                {
+                                    r.sound.extend(
+                                        map.as_slice()
+                                            .as_chunks::<4>()
+                                            .0
+                                            .iter()
+                                            .map(|c| f32::from_le_bytes(*c)),
+                                    );
+                                }
+                            } else {
+                                r.pictures += 1;
+                                r.caps = sample.caps().map(|c| c.to_string());
+                            }
+                            Ok(gst::FlowSuccess::Ok)
+                        })
+                        .build(),
+                );
+            });
+            if let Some(target) = decode.static_pad("sink") {
+                let _ = pad.link(&target);
+            }
+        });
+        pipeline.use_clock(Some(&crate::clock::master_clock()));
+        let client = Self { pipeline, received };
+        client
+            .pipeline
+            .set_state(gst::State::Playing)
+            .map_err(error)?;
+        let promise = gst::Promise::new();
+        webrtc.emit_by_name::<()>("create-offer", &[&None::<gst::Structure>, &promise]);
+        let offer = reply(&promise)?
+            .ok_or_else(|| error("no offer"))?
+            .get::<gst_webrtc::WebRTCSessionDescription>("offer")
+            .map_err(error)?;
+        webrtc.emit_by_name::<()>("set-local-description", &[&offer, &None::<gst::Promise>]);
+        let started = Instant::now();
+        while webrtc.property::<gst_webrtc::WebRTCICEGatheringState>("ice-gathering-state")
+            != gst_webrtc::WebRTCICEGatheringState::Complete
+        {
+            if started.elapsed() > GATHERING {
+                return Err(error("ICE gathering did not finish"));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let local = webrtc
+            .property::<Option<gst_webrtc::WebRTCSessionDescription>>("local-description")
+            .ok_or_else(|| error("no local description"))?;
+        let answer = post(local.sdp().as_text().map_err(error)?).map_err(error)?;
+        let answer = gst_sdp::SDPMessage::parse_buffer(answer.as_bytes()).map_err(error)?;
+        let answer =
+            gst_webrtc::WebRTCSessionDescription::new(gst_webrtc::WebRTCSDPType::Answer, answer);
+        let promise = gst::Promise::new();
+        webrtc.emit_by_name::<()>("set-remote-description", &[&answer, &promise]);
+        reply(&promise)?;
+        Ok(client)
+    }
+
+    /// What came so far (the sound is taken: the next call has what came after).
+    pub fn received(&self) -> Received {
+        let mut r = self
+            .received
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Received {
+            pictures: r.pictures,
+            caps: r.caps.clone(),
+            sound: std::mem::take(&mut r.sound),
+        }
+    }
+}
+
+impl Drop for WhepClient {
+    fn drop(&mut self) {
+        let _ = self.pipeline.set_state(gst::State::Null);
+    }
+}

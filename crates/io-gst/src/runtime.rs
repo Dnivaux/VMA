@@ -322,7 +322,14 @@ impl IoRuntime {
             _ => None,
         };
         let moment = port.moment.take();
+        let returns = crate::guest_return::Returns::new(
+            port.outputs.clone(),
+            port.guests.clone(),
+            port.format.rate,
+            port.format.resolution,
+        );
         let worker = Worker {
+            returns,
             moment,
             master: None,
             port,
@@ -493,6 +500,8 @@ struct Worker {
     probe: IoProbe,
     /// One client per PTZ camera (ADR 0018 § 5), each on its own thread.
     ptz: Vec<(InputId, vma_ptz::PtzClient)>,
+    /// The guests' return (ADR 0019 § 4).
+    returns: crate::guest_return::Returns,
 }
 
 impl Worker {
@@ -536,6 +545,9 @@ impl Worker {
                 headphones.tick(now);
             }
             self.outputs.tick(now, &mut |e| send(events, e));
+            if self.gstreamer.is_ok() {
+                self.returns.tick(now);
+            }
             self.watch_recorders();
             if now >= self.timelines_at {
                 self.timelines_at = now + TIMELINE_PERIOD;
@@ -556,6 +568,12 @@ impl Worker {
             }
         }
         // Pipelines and the monitor stop here, on `vma-io`; recordings are finalised first.
+        self.returns = crate::guest_return::Returns::new(
+            self.port.outputs.clone(),
+            self.port.guests.clone(),
+            self.port.format.rate,
+            self.port.format.resolution,
+        );
         self.outputs.shutdown();
         self.ptz.clear();
         self.pipelines.clear();
@@ -590,15 +608,12 @@ impl Worker {
                 self.pipelines.retain(|p| p.input != input);
                 self.audio_inputs.retain(|p| p.input != input);
                 self.ptz.retain(|(id, _)| *id != input);
-                // After its pipeline: a session still answering is refused, not left hanging.
+                // After its pipelines: a session still answering is refused, not left hanging.
+                self.returns.close(input);
                 self.port.guests.close(input);
                 self.publish_timelines();
             }
-            IoRequest::GuestKick { input } => {
-                if let Some(door) = self.port.guests.get(input) {
-                    door.kick();
-                }
-            }
+            IoRequest::GuestKick { input } => self.port.guests.kick(input),
             IoRequest::PtzCamera { input, address } => self.ptz_camera(input, address),
             IoRequest::Ptz { input, command } => {
                 match self.ptz.iter().find(|(id, _)| *id == input) {
@@ -984,6 +999,7 @@ impl Worker {
             InputSpec::Guest { .. } => {
                 // Its link is checked by the signalling; here, its door (ADR 0019 § 5).
                 tracing::info!(%input, "guest input waits for its guest");
+                self.returns.open(input);
                 self.pipelines.push(PipelineSlot::new(
                     input,
                     Recipe::guest(self.port.guests.door(input), self.port.ticks),

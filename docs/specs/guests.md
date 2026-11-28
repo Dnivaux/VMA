@@ -48,6 +48,28 @@ est décrit dans [`io-gst.md`](io-gst.md) § « Phase 7B ».
   | `PATCH` | `405` |
 - **Logs** : par input et par numéro de session, **jamais avec le lien**.
 
+## Retour vers l'invité (étape 7B.4, `io-gst` `guest_return.rs`)
+- **Ce que l'invité reçoit** : par WHEP, le **Program en 1280×720** et son ***mix-minus***
+  (le Master sans sa voix, ADR 0007, amendement du 2026-11-28).
+- **Image** :
+  - un seul consommateur de l'`OutputHub`, sur une case réservée (`OutputId(u32::MAX)`),
+    tant qu'une session vit ;
+  - l'image est **encodée une fois par codec**, quel que soit le nombre d'invités. En H264,
+    par l'échelle d'encodeurs (matériel d'abord), en contrainte de base (« constrained
+    baseline »), à 2,5 Mbit/s constants, sans images B, avec une image clé toutes les 2 s et
+    à chaque demande (nouvelle session, PLI ; toutes les 500 ms au plus). En VP8 logiciel
+    pour un lecteur qui ne prend pas H264 ;
+  - l'encodeur ne démarre que si une session en a besoin, et s'arrête avec la dernière.
+- **Sessions** : un pipeline par session (`appsrc` → payloader → `webrtcbin`, et le
+  *mix-minus* → Opus), négocié comme l'offre d'un invité, en émission, avec les numéros de
+  payload de l'offre.
+  - Une session qui tombe ne touche pas les autres.
+  - Ses temps partent de sa première image clé, dans le repère des échantillons sonores.
+    L'image entre datée depuis l'image 0, et le décalage de 1000 h que l'encodeur ajoute
+    est mesuré une fois, puis retiré.
+- **Fin** : départ (`DELETE`), échec ICE, input retiré, ou lien changé (`GuestKick`
+  arrête aussi le retour).
+
 ## Critères (étape 7B.3)
 | Critère | Test | Statut |
 |---|---|---|
@@ -56,3 +78,6 @@ est décrit dans [`io-gst.md`](io-gst.md) § « Phase 7B ».
 | **G8** : le lien n'est jamais écrit en clair (journal, état, `Debug`), ni dans le projet | `engine` `guest::tests::a_link_is_never_written_in_clear` ; `project` `a_guest_link_is_kept_with_the_keys_not_in_the_project` | CI |
 | Serveur : HTTPS (certificat auto-signé gardé, clé privée), écoute seulement tant qu'un lien existe ; offre → `201` + SDP + `Location`, une session à la fois (`409`), `DELETE`, `404`, `405`, Bearer, `415` | `vma-api` `guests::*` | CI |
 | **G6** : un invité (client WHIP de test, VP8 + Opus à 25p) est synchro à une image près dans un enregistrement du Program : 0 à 1,8 ms en moyenne sur 6 essais (machine de dev) | `io-gst` `outputs::tests::a_guest_is_in_sync_to_a_frame` | CI (Linux ; Windows : ignoré, comme C9) |
+| **G7** : l'invité reçoit le Program en 1280×720 (H264, 199 images en 4 s) et son *mix-minus* : les bips à 1 kHz de l'autre input, pas son propre 440 Hz (environ 73 dB d'écart), alors que ce 440 Hz est bien dans le mix | `io-gst` `outputs::tests::a_guest_receives_the_program_and_its_mix_minus` | CI (Linux ; Windows : ignoré, temps réel sur WARP) |
+| Lecteur sans H264 : le retour en VP8 | `io-gst` `outputs::tests::a_guest_without_h264_receives_vp8` | CI (Linux) |
+| *Mix-minus* : le Master sans la tranche de l'invité, après le fader du Master ; un invité sans son entend tout | `audio` `mixer::tests::a_mix_minus_is_the_master_without_its_strip` ; `engine` `audio::tests::a_guest_hears_the_master_without_itself` | CI |

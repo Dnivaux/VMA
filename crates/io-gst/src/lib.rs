@@ -20,6 +20,7 @@ mod clock;
 mod devices;
 mod feeds;
 mod guest;
+mod guest_return;
 mod headphones;
 mod html;
 mod master_record;
