@@ -46,6 +46,7 @@ est décrit dans [`io-gst.md`](io-gst.md) § « Phase 7B ».
   | `POST /whip/<lien>`, ou `POST /whip` avec `Authorization: Bearer <lien>` (logiciels d'émission), corps `application/sdp` (64 Kio au plus) | `201` avec la réponse SDP et `Location: /whip/<lien>/<session>` ; `409` si une session vit déjà ; `404` si le lien est inconnu ou révoqué ; `400` si l'offre ne peut pas être servie (avec la raison) ; `415` si le corps n'est pas du SDP ; `503` si l'input n'est pas encore ouvert ou si la réponse tarde (12 s) |
   | `DELETE /whip/<lien>/<session>` | `200`, l'invité part ; `404` si la session est inconnue |
   | `PATCH` | `405` |
+  | `POST /whep/<lien>` (ou `POST /whep` avec le lien en Bearer), puis `DELETE /whep/<lien>/<session>` | le retour de l'invité (Program et *mix-minus*), avec les mêmes réponses et son propre guichet : l'invité envoie et reçoit en même temps |
 - **Logs** : par input et par numéro de session, **jamais avec le lien**.
 
 ## Retour vers l'invité (étape 7B.4, `io-gst` `guest_return.rs`)
@@ -77,6 +78,7 @@ est décrit dans [`io-gst.md`](io-gst.md) § « Phase 7B ».
 | **G8** : un nouveau lien, ou aucun, révoque l'ancien et arrête la session | `engine` `guest::tests::a_new_link_or_none_revokes_the_old_one_at_once` ; `vma-api` `guests::a_revoked_link_answers_nothing_and_the_server_closes_without_links` | CI |
 | **G8** : le lien n'est jamais écrit en clair (journal, état, `Debug`), ni dans le projet | `engine` `guest::tests::a_link_is_never_written_in_clear` ; `project` `a_guest_link_is_kept_with_the_keys_not_in_the_project` | CI |
 | Serveur : HTTPS (certificat auto-signé gardé, clé privée), écoute seulement tant qu'un lien existe ; offre → `201` + SDP + `Location`, une session à la fois (`409`), `DELETE`, `404`, `405`, Bearer, `415` | `vma-api` `guests::*` | CI |
+| Retour par le même lien : `POST /whep` (lien ou Bearer) → `201`, sa propre session (`409` tant qu'elle vit), `DELETE` ; l'envoi et le retour en même temps | `vma-api` `guests::the_return_is_asked_for_through_the_same_link` | CI |
 | **G6** : un invité (client WHIP de test, VP8 + Opus à 25p) est synchro à une image près dans un enregistrement du Program : 0 à 1,8 ms en moyenne sur 6 essais (machine de dev) | `io-gst` `outputs::tests::a_guest_is_in_sync_to_a_frame` | CI (Linux ; Windows : ignoré, comme C9) |
 | **G7** : l'invité reçoit le Program en 1280×720 (H264, 199 images en 4 s) et son *mix-minus* : les bips à 1 kHz de l'autre input, pas son propre 440 Hz (environ 73 dB d'écart), alors que ce 440 Hz est bien dans le mix | `io-gst` `outputs::tests::a_guest_receives_the_program_and_its_mix_minus` | CI (Linux ; Windows : ignoré, temps réel sur WARP) |
 | Lecteur sans H264 : le retour en VP8 | `io-gst` `outputs::tests::a_guest_without_h264_receives_vp8` | CI (Linux) |

@@ -106,12 +106,15 @@ impl Rig {
             name: None,
         });
         let input = self.state.load().inputs.last().unwrap().id;
-        let door = self.doors.door(input);
+        let (door, back) = (self.doors.door(input), self.doors.return_door(input));
         let stop = Arc::clone(&self.stop);
         std::thread::spawn(move || {
             while !stop.load(Ordering::Acquire) {
                 if let Some(offer) = door.take_offer() {
                     offer.reply.send(Ok(format!("answer to {}", offer.sdp)));
+                }
+                if let Some(offer) = back.take_offer() {
+                    offer.reply.send(Ok(format!("return to {}", offer.sdp)));
                 }
                 std::thread::sleep(Duration::from_millis(2));
             }
@@ -355,4 +358,51 @@ fn the_certificate_key_is_private() {
         .permissions()
         .mode();
     assert_eq!(mode & 0o077, 0, "{mode:o}");
+}
+
+/// The guest's return (WHEP) through the same link: its own door and sessions, refused while
+/// one lives, ended by DELETE, with a bearer link too.
+#[test]
+fn the_return_is_asked_for_through_the_same_link() {
+    let rig = Rig::new("whep");
+    let (input, link) = rig.guest();
+    let port = rig.listening();
+    let cert = rig.certificate();
+    let sent = https(port, &cert, &post(&format!("/whip/{link}"), "", "v=0 send"));
+    assert_eq!(sent.status, 201);
+    let answer = https(
+        port,
+        &cert,
+        &post(&format!("/whep/{link}"), "", "v=0 receive"),
+    );
+    assert_eq!(answer.status, 201, "{}", answer.head);
+    assert_eq!(answer.body, "return to v=0 receive");
+    let location = answer
+        .head
+        .lines()
+        .find_map(|l| {
+            l.strip_prefix("location: ")
+                .or_else(|| l.strip_prefix("Location: "))
+        })
+        .unwrap()
+        .to_owned();
+    assert!(
+        location.starts_with(&format!("/whep/{link}/")),
+        "{location}"
+    );
+    let back = rig.doors.get_return(input).unwrap();
+    assert!(back.is_live());
+    assert!(
+        rig.doors.get(input).unwrap().is_live(),
+        "sending and receiving at once"
+    );
+    let again = https(
+        port,
+        &cert,
+        &post("/whep", &format!("Authorization: Bearer {link}\r\n"), "v=0"),
+    );
+    assert_eq!(again.status, 409);
+    assert_eq!(https(port, &cert, &plain("DELETE", &location)).status, 200);
+    let session: u64 = location.rsplit('/').next().unwrap().parse().unwrap();
+    assert!(back.left(session));
 }

@@ -6,6 +6,9 @@
 //!   the session's `Location`. A session already live: `409`; an unknown or revoked link:
 //!   `404`; an offer we cannot answer: `400` with why.
 //! - `DELETE /whip/<link>/<session>`: the guest leaves.
+//! - `POST /whep/<link>` (or `POST /whep` with a bearer link): the guest's offer to receive
+//!   its return (the Program and its mix-minus, ADR 0019 § 4), the same answers; `DELETE
+//!   /whep/<link>/<session>` ends it.
 //! - No trickle ICE: `PATCH` gets `405` (RFC 9725 allows it).
 //!
 //! A link is never logged nor written: requests are logged by their input only.
@@ -202,11 +205,55 @@ pub(crate) async fn run(
     }
 }
 
+/// The guest sending (WHIP) or receiving its return (WHEP).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Whip,
+    Whep,
+}
+
+impl Way {
+    fn path(self) -> &'static str {
+        match self {
+            Self::Whip => "whip",
+            Self::Whep => "whep",
+        }
+    }
+
+    fn door(self, doors: &GuestDoors, input: vma_core::InputId) -> Option<vma_engine::GuestDoor> {
+        match self {
+            Self::Whip => doors.get(input),
+            Self::Whep => doors.get_return(input),
+        }
+    }
+}
+
 fn router(guests: Guests) -> Router {
     Router::new()
-        .route("/whip", post(offer_with_bearer))
-        .route("/whip/{link}", post(offer_with_link))
-        .route("/whip/{link}/{session}", delete(leave))
+        .route(
+            "/whip",
+            post(|g, h, b| offer_with_bearer(g, h, b, Way::Whip)),
+        )
+        .route(
+            "/whip/{link}",
+            post(|g, l, h, b| offer_with_link(g, l, h, b, Way::Whip)),
+        )
+        .route(
+            "/whip/{link}/{session}",
+            delete(|g, p| leave(g, p, Way::Whip)),
+        )
+        .route(
+            "/whep",
+            post(|g, h, b| offer_with_bearer(g, h, b, Way::Whep)),
+        )
+        .route(
+            "/whep/{link}",
+            post(|g, l, h, b| offer_with_link(g, l, h, b, Way::Whep)),
+        )
+        .route(
+            "/whep/{link}/{session}",
+            delete(|g, p| leave(g, p, Way::Whep)),
+        )
         .layer(DefaultBodyLimit::max(MAX_OFFER))
         .with_state(guests)
 }
@@ -216,14 +263,16 @@ async fn offer_with_link(
     UrlPath(link): UrlPath<String>,
     headers: HeaderMap,
     body: String,
+    way: Way,
 ) -> Response {
-    offer(&guests, &link, &headers, body).await
+    offer(&guests, &link, &headers, body, way).await
 }
 
 async fn offer_with_bearer(
     Extract(guests): Extract<Guests>,
     headers: HeaderMap,
     body: String,
+    way: Way,
 ) -> Response {
     let bearer = headers
         .get(header::AUTHORIZATION)
@@ -232,10 +281,16 @@ async fn offer_with_bearer(
         .map(str::trim)
         .unwrap_or_default()
         .to_owned();
-    offer(&guests, &bearer, &headers, body).await
+    offer(&guests, &bearer, &headers, body, way).await
 }
 
-async fn offer(guests: &Guests, link: &str, headers: &HeaderMap, sdp: String) -> Response {
+async fn offer(
+    guests: &Guests,
+    link: &str,
+    headers: &HeaderMap,
+    sdp: String,
+    way: Way,
+) -> Response {
     let is_sdp = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -250,16 +305,16 @@ async fn offer(guests: &Guests, link: &str, headers: &HeaderMap, sdp: String) ->
     let Some(input) = guests.state.load().guest_by_token(link) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Some(door) = guests.doors.get(input) else {
-        tracing::debug!(%input, "guest offer before its input opened");
+    let Some(door) = way.door(&guests.doors, input) else {
+        tracing::debug!(%input, ?way, "guest offer before its input opened");
         return (StatusCode::SERVICE_UNAVAILABLE, "not ready").into_response();
     };
-    tracing::info!(%input, "guest offer");
+    tracing::info!(%input, ?way, "guest offer");
     let answered = tokio::task::spawn_blocking(move || door.offer(sdp, ANSWER_TIMEOUT)).await;
     match answered {
         Ok(Ok((session, answer))) => {
             tracing::info!(%input, session, "guest answered");
-            let location = format!("/whip/{link}/{session}");
+            let location = format!("/{}/{link}/{session}", way.path());
             (
                 StatusCode::CREATED,
                 [
@@ -287,12 +342,13 @@ async fn offer(guests: &Guests, link: &str, headers: &HeaderMap, sdp: String) ->
 async fn leave(
     Extract(guests): Extract<Guests>,
     UrlPath((link, session)): UrlPath<(String, u64)>,
+    way: Way,
 ) -> StatusCode {
     let left = guests
         .state
         .load()
         .guest_by_token(&link)
-        .and_then(|input| guests.doors.get(input).map(|door| (input, door)))
+        .and_then(|input| way.door(&guests.doors, input).map(|door| (input, door)))
         .filter(|(_, door)| door.leave(session));
     match left {
         Some((input, _)) => {
