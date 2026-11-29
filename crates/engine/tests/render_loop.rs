@@ -699,7 +699,15 @@ fn fade_to_black_darkens_the_outputs_not_the_program_view() {
         .unwrap();
     assert!(wait_for(Duration::from_secs(2), || hub.active() > 0));
     send(Command::SetFadeToBlackDuration { ms: 500 });
+    // On air is not yet drawn: on a software adapter (WARP, CI Windows, run 46262108755) the
+    // first output frames can precede the white input's first picture. Start from white.
+    assert!(
+        wait_for(Duration::from_secs(5), || rx.try_iter().any(|s| s.1 == 235)),
+        "no white output frame"
+    );
     std::thread::sleep(Duration::from_millis(200));
+    // What came meanwhile is white too: the fade has not started.
+    let _ = rx.try_iter().count();
 
     send(Command::FadeToBlack);
     assert!(wait_for(Duration::from_secs(3), || feedback
