@@ -414,7 +414,13 @@ fn a_crashed_page_is_lost_then_reloaded_with_a_new_feed() {
     });
     rig.launcher.script.crash.lock().unwrap().push(1);
     rig.until("input 1 lost", |r| !r.lost_reasons(1).is_empty());
-    assert!(rig.lost_reasons(1)[0].contains("processus de rendu"));
+    // Lost for its renderer, not for another reason first (CI Windows, 2026-11-29: once
+    // another reason came first, not told then).
+    assert!(
+        rig.lost_reasons(1)[0].contains("processus de rendu"),
+        "{:?}",
+        rig.lost_reasons(1)
+    );
     // Dated when the host reported it: the test only looks after its sleep (15.6 ms on
     // Windows), which made the reload look early (CI, 2026-11-28).
     let first = rig
