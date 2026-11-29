@@ -58,6 +58,7 @@ VMA_MEDIAMTX=…/mediamtx tests/soak/phase2-b1-b2.sh       # B1 + B2 : 1 h, 6 in
 VMA_MEDIAMTX=…/mediamtx tests/soak/phase3-c14.sh         # C14 : 1 h, 6 sources synchro avec son (±100 ppm), mélangeur, enr. + stream + NDI
 VMA_MEDIAMTX=…/mediamtx tests/soak/phase5-e13.sh         # E13 : 20 min, D11 + MultiView en plein écran + client de l'API compat (--api-load)
 cargo run --release -- --soak 1200 --inputs 2 --ptz-load --report …  # G11 : caméra PTZ simulée, inputs virtuels toutes les 10 s
+cargo run --release -- --soak 1200 --inputs 2 --guest-load --report … # G11 (7B) : 2 invités WHIP + retours WHEP par le serveur HTTPS (8443)
 # GPU perdu : noir sur les sorties pendant N s (défaut 10), puis finalisation et sortie en erreur :
 cargo run --release -- --record /tmp/vma-rec --gpu-loss-grace 5
 

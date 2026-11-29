@@ -2,6 +2,7 @@
 
 mod api_load;
 mod cli;
+mod guest_load;
 mod ptz_load;
 mod replay_load;
 mod screens;
@@ -532,6 +533,7 @@ impl<'a> App<'a> {
                     ticks: engine.ticks(),
                     feeds: engine.feeds(),
                     io: io.as_ref().map(vma_io_gst::IoRuntime::probe),
+                    config_folder: startup.config_folder.clone(),
                 },
             )
         });

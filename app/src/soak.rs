@@ -79,6 +79,8 @@ pub struct SoakContext {
     pub feeds: vma_engine::FeedRegistry,
     /// The counters of `vma-io`'s recorders and replay players (F7), if it runs.
     pub io: Option<vma_io_gst::IoProbe>,
+    /// Where the guests' server keeps its certificate (`--guest-load`).
+    pub config_folder: std::path::PathBuf,
 }
 
 #[derive(Debug)]
@@ -400,6 +402,17 @@ fn run(
     } else {
         None
     };
+    // 7B, G11: two guests and their returns for the whole run.
+    let guest_load = if options.guest_load {
+        Some(crate::guest_load::GuestLoad::start(
+            soak.commands.clone(),
+            soak.state.clone(),
+            soak.config.rate,
+            soak.config_folder.clone(),
+        )?)
+    } else {
+        None
+    };
     // F7: the replay at work for the whole run.
     let replay_load = match &options.replay_load {
         Some(folder) => Some(crate::replay_load::ReplayLoad::start(
@@ -658,6 +671,8 @@ fn run(
     let api_load = api_load.map(crate::api_load::ApiLoad::finish);
     let replay_load = replay_load.map(crate::replay_load::ReplayLoad::finish);
     let ptz_load = ptz_load.map(crate::ptz_load::PtzLoad::finish);
+    // The guests stay connected until the report is written.
+    let (guest_load, guests_online) = guest_load.map(crate::guest_load::GuestLoad::finish).unzip();
     if options.hostile {
         // Leave the window in a sane state.
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
@@ -682,6 +697,7 @@ fn run(
         api_load: api_load.as_ref(),
         replay_load: replay_load.as_ref(),
         ptz_load: ptz_load.as_ref(),
+        guest_load: guest_load.as_ref(),
     };
     let (report, passed) = report(options, soak, &run);
     if let Some(dir) = options
@@ -693,6 +709,7 @@ fn run(
     }
     std::fs::write(&options.report, report)
         .with_context(|| format!("cannot write {}", options.report.display()))?;
+    drop(guests_online);
     tracing::info!(report = %options.report.display(), passed, ?end, "soak finished");
 
     if end != End::WindowClosed {
@@ -732,6 +749,8 @@ struct Run<'a> {
     api_load: Option<&'a crate::api_load::ApiLoadReport>,
     /// `--ptz-load`: what the simulated PTZ camera received (7A, G11).
     ptz_load: Option<&'a crate::ptz_load::PtzLoadReport>,
+    /// `--guest-load`: what the two guests received (7B, G11).
+    guest_load: Option<&'a crate::guest_load::GuestLoadReport>,
     /// `--replay-load`: what the replay did (F7).
     replay_load: Option<&'a crate::replay_load::ReplayLoadReport>,
 }
@@ -1138,7 +1157,10 @@ fn report(options: &SoakOptions, soak: &SoakContext, run: &Run<'_>) -> (String, 
             .is_none_or(crate::replay_load::ReplayLoadReport::passed)
         && run
             .ptz_load
-            .is_none_or(crate::ptz_load::PtzLoadReport::passed);
+            .is_none_or(crate::ptz_load::PtzLoadReport::passed)
+        && run
+            .guest_load
+            .is_none_or(crate::guest_load::GuestLoadReport::passed);
     let mode = if options.hostile { "hostile" } else { "calme" };
     let ms = |d: Duration| format!("{:.3} ms", d.as_secs_f64() * 1000.0);
 
@@ -1481,6 +1503,9 @@ fn report(options: &SoakOptions, soak: &SoakContext, run: &Run<'_>) -> (String, 
     }
     if let Some(ptz) = run.ptz_load {
         crate::ptz_load::write_report(&mut s, ptz);
+    }
+    if let Some(guests) = run.guest_load {
+        crate::guest_load::write_report(&mut s, guests);
     }
     if let Some(api) = run.api_load {
         let _ = writeln!(

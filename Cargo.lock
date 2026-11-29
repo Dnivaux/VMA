@@ -5335,6 +5335,8 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "pollster 1.0.1",
+ "rustls-pki-types",
+ "tokio-rustls",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",

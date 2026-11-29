@@ -44,8 +44,8 @@ const MAX_OFFER: usize = 64 * 1024;
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(12);
 /// A TLS handshake not done in this long is dropped.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-/// Files of the certificate VMA makes for itself.
-const CERT_FILE: &str = "guest-cert.pem";
+/// Files of the certificate VMA makes for itself (in its folder).
+pub const CERT_FILE: &str = "guest-cert.pem";
 const KEY_FILE: &str = "guest-key.pem";
 
 /// Where the guests' server listens and with which certificate.
