@@ -20,8 +20,8 @@ pub use fullscreen::{
 pub use output_stats::{OutputStatsRow, output_stats};
 pub use project::ProjectFiles;
 pub use switcher::{
-    ApiView, AudioView, CaptureChoice, FileKind, Images, IoView, ProjectNotice, ProjectRequest,
-    ProjectView, ReplayFolder, Switcher, View,
+    ApiView, AudioView, CaptureChoice, FileKind, GuestFile, Images, IoView, ProjectNotice,
+    ProjectRequest, ProjectView, ReplayFolder, Switcher, View,
 };
 pub use tally::{TALLY_PREVIEW, TALLY_PROGRAM, Tally};
 
@@ -135,6 +135,8 @@ enum Pick {
     RecordFolder(OutputId),
     /// The replay's session folder, or the ISO's.
     ReplayFolder(ReplayFolder),
+    /// A file of the guests' server's certificate.
+    GuestFile(GuestFile),
 }
 
 /// File dialog running on its own thread: the UI keeps drawing while it is open.
@@ -313,6 +315,9 @@ impl MainUi {
         if let Some(settings) = self.switcher.take_api_request() {
             self.api.apply(settings);
         }
+        if let Some(settings) = self.switcher.take_guest_request() {
+            self.api.apply_guests(settings);
+        }
         for window in &mut self.fullscreens {
             window.show(ui.ctx(), &state, &self.engine.state(), &screens, &commands);
         }
@@ -337,7 +342,8 @@ impl MainUi {
                 self.switcher
                     .take_replay_folder_request()
                     .map(Pick::ReplayFolder)
-            });
+            })
+            .or_else(|| self.switcher.take_guest_file_request().map(Pick::GuestFile));
         if let Some(pick) = wanted
             && self.picker.is_none()
         {
@@ -377,6 +383,11 @@ impl MainUi {
                         self.picker = None;
                         return;
                     }
+                    Pick::GuestFile(which) => {
+                        self.switcher.set_guest_file(which, path);
+                        self.picker = None;
+                        return;
+                    }
                 };
                 let command = Command::AddInput { spec, name: None };
                 if let Err(e) = self.engine.commands().send(Source::Ui, command) {
@@ -401,10 +412,25 @@ fn open_dialog(pick: Pick, ctx: egui::Context) -> Option<Picker> {
                     Some("Dossier du replay (un SSD dédié de préférence)")
                 }
                 Pick::ReplayFolder(ReplayFolder::Iso) => Some("Dossier des fichiers ISO"),
+                Pick::GuestFile(_) => None,
             };
             if let Some(title) = folder_title {
                 let folder = rfd::FileDialog::new().set_title(title).pick_folder();
                 let _ = tx.send(folder);
+                ctx.request_repaint();
+                return;
+            }
+            if let Pick::GuestFile(which) = pick {
+                let title = match which {
+                    GuestFile::Certificate => "Certificat du serveur des invités (PEM)",
+                    GuestFile::Key => "Clé privée du certificat (PEM)",
+                };
+                let file = rfd::FileDialog::new()
+                    .set_title(title)
+                    .add_filter("PEM", &["pem", "crt", "cer", "key"])
+                    .add_filter("Tous les fichiers", &["*"])
+                    .pick_file();
+                let _ = tx.send(file);
                 ctx.request_repaint();
                 return;
             }

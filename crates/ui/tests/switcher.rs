@@ -70,6 +70,10 @@ struct Rig {
     api_settings: vma_api::ApiSettings,
     api_status: vma_api::ApiStatus,
     api_requests: Vec<vma_api::ApiSettings>,
+    /// The guests' server: its settings, what was asked, the files to choose.
+    guest_settings: vma_api::guests::GuestSettings,
+    guest_requests: Vec<vma_api::guests::GuestSettings>,
+    guest_files: Vec<vma_ui::GuestFile>,
 }
 
 impl Rig {
@@ -159,6 +163,9 @@ fn harness_on(state: State, render: bool) -> Harness<'static, Rig> {
         api_settings: vma_api::ApiSettings::default(),
         api_status: vma_api::ApiStatus::default(),
         api_requests: Vec::new(),
+        guest_settings: vma_api::guests::GuestSettings::default(),
+        guest_requests: Vec::new(),
+        guest_files: Vec::new(),
     };
     let builder = Harness::builder()
         // A 1080p screen: the inputs and the mixer side by side.
@@ -239,10 +246,14 @@ fn harness_on(state: State, render: bool) -> Harness<'static, Rig> {
                         [0, 0, 0, 0],
                         8443,
                     ))),
-                    guest_host: "192.0.2.10",
+                    guest_settings: &rig.guest_settings,
+                    guest_host: rig.guest_settings.link_host().unwrap_or("192.0.2.10"),
                 },
             };
             rig.api_requests.extend(rig.switcher.take_api_request());
+            rig.guest_requests.extend(rig.switcher.take_guest_request());
+            rig.guest_files
+                .extend(rig.switcher.take_guest_file_request());
             rig.switcher.show(ui, &view);
             rig.project_requests
                 .extend(rig.switcher.take_project_request());
@@ -2202,14 +2213,21 @@ fn the_control_api_settings() {
     );
 }
 
+/// Clicks `label` in the settings window, scrolled to first (it is taller than the screen).
+fn click_in_settings(h: &mut Harness<'_, Rig>, label: &str) {
+    h.get_by_label(label).scroll_to_me();
+    h.run();
+    h.get_by_label(label).click();
+    h.run();
+}
+
 /// ADR 0014: Réglages → MultiView sends its settings; a cell can show a chosen input.
 #[test]
 fn multiview_settings() {
     let mut h = harness(state());
     h.get_by_label("Réglages").click();
     h.run();
-    h.get_by_label("Titres sous les images").click();
-    h.run();
+    click_in_settings(&mut h, "Titres sous les images");
     assert_eq!(
         h.state().sent(),
         [Command::SetMultiview {
@@ -2219,16 +2237,14 @@ fn multiview_settings() {
             },
         }]
     );
-    h.get_by_label("Disposition").click();
-    h.run();
+    click_in_settings(&mut h, "Disposition");
     h.get_by_label("Preview / Program + 14 inputs").click();
     h.run();
     assert!(matches!(
         h.state().sent().last(),
         Some(Command::SetMultiview { settings }) if settings.layout == vma_engine::MultiviewLayout::PlusFourteen
     ));
-    h.get_by_label("Ordre des cases").click();
-    h.run();
+    click_in_settings(&mut h, "Ordre des cases");
     h.get_by_label("Case 2").click();
     h.run();
     let key = h.state().state.inputs[2].key;
@@ -3009,5 +3025,69 @@ fn a_guest_link_is_copied_renewed_or_revoked() {
             input: guest,
             token: vma_engine::Secret::none()
         }]
+    );
+}
+
+/// ADR 0019, question A: Réglages → Invités à distance sets the operator's certificate (its
+/// files from the dialog, the name in the links), applied once complete; the links then give
+/// that name, without the self-signed certificate's warning.
+#[test]
+fn a_provided_certificate_is_set_for_the_guests() {
+    let (state, link, _, number) = guest_state();
+    let mut h = harness(state);
+    h.get_by_label("Réglages").click();
+    h.run();
+    assert!(
+        h.query_by_label_contains("à l'écoute sur 0.0.0.0:8443")
+            .is_some()
+    );
+    click_in_settings(&mut h, "Certificat fourni");
+    let apply = "Appliquer au serveur des invités";
+    click_in_settings(&mut h, apply);
+    assert!(h.state().guest_requests.is_empty(), "no files chosen yet");
+    for _ in 0..2 {
+        h.get_all_by_label("Choisir…")
+            .nth(1)
+            .unwrap()
+            .scroll_to_me();
+        h.run();
+        h.get_all_by_label("Choisir…").nth(1).unwrap().click();
+        h.run();
+    }
+    assert_eq!(h.state().guest_files, [vma_ui::GuestFile::Key; 2]);
+    let rig = h.state_mut();
+    rig.switcher
+        .set_guest_file(vma_ui::GuestFile::Certificate, "/certs/chain.pem".into());
+    rig.switcher
+        .set_guest_file(vma_ui::GuestFile::Key, "/certs/key.pem".into());
+    h.run();
+    assert!(h.query_by_label("/certs/chain.pem").is_some());
+    h.get_by_label("Nom dans les liens").scroll_to_me();
+    h.run();
+    h.get_by_label("Nom dans les liens").focus();
+    h.run();
+    h.get_by_label("Nom dans les liens")
+        .type_text("vma.example.org");
+    h.run();
+    click_in_settings(&mut h, apply);
+    let wanted = vma_api::guests::GuestSettings {
+        provided: true,
+        cert: "/certs/chain.pem".into(),
+        key: "/certs/key.pem".into(),
+        host: "vma.example.org".into(),
+    };
+    assert_eq!(h.state().guest_requests, std::slice::from_ref(&wanted));
+    // Applied: the guest's link gives the certificate's name, and no warning to accept.
+    h.state_mut().guest_settings = wanted;
+    h.run();
+    open_settings(&mut h, number);
+    let url = format!("https://vma.example.org:8443/invite/{link}");
+    assert!(
+        h.query_all_by_value(&url).next().is_some(),
+        "the link with the name"
+    );
+    assert!(
+        h.query_by_label_contains("certificat de VMA n'est pas reconnu")
+            .is_none()
     );
 }

@@ -92,10 +92,12 @@ impl Switcher {
                     }
                 });
                 ui.label(
-                    RichText::new(
+                    RichText::new(if view.api.guest_settings.provided {
+                        "À envoyer à l'invité seulement."
+                    } else {
                         "À envoyer à l'invité seulement. À sa première visite, son navigateur \
-                         l'avertit que le certificat de VMA n'est pas reconnu : il l'accepte.",
-                    )
+                         l'avertit que le certificat de VMA n'est pas reconnu : il l'accepte."
+                    })
                     .small()
                     .weak(),
                 );

@@ -1,9 +1,11 @@
 //! The control APIs as the window runs them (ADR 0012): started with VMA, started again when
-//! their settings change (Réglages → API de contrôle); settings kept in `settings.json`.
+//! their settings change (Réglages → API de contrôle), and the guests' server likewise
+//! (Réglages → Invités à distance, ADR 0019); settings kept in `settings.json`.
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use vma_api::guests::GuestSettings;
 use vma_api::{Api, ApiSettings, ApiStatus};
 use vma_engine::{CommandSender, StateReader};
 
@@ -14,12 +16,14 @@ use crate::switcher::ApiView;
 #[serde(default)]
 struct Settings {
     api: ApiSettings,
+    guests: GuestSettings,
 }
 
 /// The APIs and their settings.
 pub struct ApiControl {
     api: Option<Api>,
     settings: ApiSettings,
+    guest_settings: GuestSettings,
     /// `settings.json` of VMA's folder.
     path: PathBuf,
     /// `false`: `--no-api`.
@@ -32,14 +36,16 @@ pub struct ApiControl {
     guests: Option<vma_engine::GuestDoors>,
     /// What the guests' server is, read at each view.
     guest_status: vma_api::ServerStatus,
-    /// This machine's address on its network, for the guests' links.
-    guest_host: String,
+    /// This machine's address on its network, for the guests' links (unless the provided
+    /// certificate's name is set).
+    local_host: String,
 }
 
 impl std::fmt::Debug for ApiControl {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ApiControl")
             .field("settings", &self.settings)
+            .field("guest_settings", &self.guest_settings)
             .field("status", &self.status)
             .finish_non_exhaustive()
     }
@@ -58,11 +64,11 @@ impl ApiControl {
         let settings = std::fs::read_to_string(&path)
             .ok()
             .and_then(|text| serde_json::from_str::<Settings>(&text).ok())
-            .unwrap_or_default()
-            .api;
+            .unwrap_or_default();
         let mut control = Self {
             api: None,
-            settings,
+            settings: settings.api,
+            guest_settings: settings.guests,
             path,
             enabled,
             commands,
@@ -70,7 +76,7 @@ impl ApiControl {
             status: ApiStatus::default(),
             guests,
             guest_status: vma_api::ServerStatus::Off,
-            guest_host: local_address(),
+            local_host: local_address(),
         };
         control.restart();
         control
@@ -102,7 +108,7 @@ impl ApiControl {
                             std::net::Ipv4Addr::UNSPECIFIED,
                             vma_api::guests::GUEST_PORT,
                         )),
-                        tls: vma_api::guests::GuestTls::SelfSigned { dir },
+                        tls: self.guest_settings.tls(dir),
                     };
                     if let Err(e) = api.start_guests(&config, doors.clone()) {
                         tracing::error!(error = %e, "guests' server not started");
@@ -117,14 +123,30 @@ impl ApiControl {
     /// New settings: saved, then the APIs started again with them.
     pub fn apply(&mut self, settings: ApiSettings) {
         self.settings = settings;
-        let text = serde_json::to_vec_pretty(&Settings { api: settings });
+        self.save();
+        self.restart();
+    }
+
+    /// New settings for the guests' server: saved, then it is started again with them (the
+    /// control APIs too: they share its runtime). Guests already live stay: their media do
+    /// not go through this server.
+    pub fn apply_guests(&mut self, settings: GuestSettings) {
+        self.guest_settings = settings;
+        self.save();
+        self.restart();
+    }
+
+    fn save(&self) {
+        let text = serde_json::to_vec_pretty(&Settings {
+            api: self.settings,
+            guests: self.guest_settings.clone(),
+        });
         let saved = text
             .map_err(std::io::Error::other)
             .and_then(|bytes| vma_project::write_atomic(&self.path, &bytes, false));
         if let Err(e) = saved {
             tracing::warn!(error = %e, "API settings not saved");
         }
-        self.restart();
     }
 
     pub fn view(&mut self) -> ApiView<'_> {
@@ -137,7 +159,8 @@ impl ApiControl {
             status: &self.status,
             enabled: self.enabled,
             guests: &self.guest_status,
-            guest_host: &self.guest_host,
+            guest_settings: &self.guest_settings,
+            guest_host: self.guest_settings.link_host().unwrap_or(&self.local_host),
         }
     }
 }

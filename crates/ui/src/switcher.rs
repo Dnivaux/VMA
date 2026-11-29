@@ -22,6 +22,7 @@ use icons::Icon;
 mod about;
 mod api_settings;
 mod guest;
+mod guest_settings;
 mod html_input;
 mod icons;
 mod mixer;
@@ -35,6 +36,7 @@ mod srt_input;
 mod stinger;
 
 pub use api_settings::ApiView;
+pub use guest_settings::GuestFile;
 pub use project_bar::{ProjectNotice, ProjectRequest, ProjectView};
 pub use replay::ReplayFolder;
 
@@ -264,6 +266,7 @@ pub struct Switcher {
     icons_ready: bool,
     project: project_bar::ProjectUi,
     api: api_settings::ApiUi,
+    guest_server: guest_settings::GuestServerUi,
     replay: replay::ReplayUi,
     ptz: ptz::PtzUi,
 }
@@ -321,6 +324,7 @@ impl Default for Switcher {
             icons_ready: false,
             project: project_bar::ProjectUi::default(),
             api: api_settings::ApiUi::default(),
+            guest_server: guest_settings::GuestServerUi::default(),
             replay: replay::ReplayUi::default(),
             ptz: ptz::PtzUi::default(),
         }
@@ -1276,123 +1280,136 @@ impl Switcher {
         if !self.settings_open {
             return;
         }
-        let state = view.state;
         let mut open = true;
         egui::Window::new("Réglages")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .show(ui.ctx(), |ui| {
-                ui.label(RichText::new("Quick Play").strong());
-                let qp = state.quick_play;
-                let (mut effect, mut duration) = (qp.effect, qp.duration_ms);
-                ui.horizontal(|ui| {
-                    for e in stinger::EFFECTS {
-                        ui.radio_value(&mut effect, e, describe_effect(e));
-                    }
-                    ui.add_enabled(
-                        effect == Effect::Fade,
-                        egui::DragValue::new(&mut duration)
-                            .range(0..=MAX_TRANSITION_MS)
-                            .speed(10)
-                            .suffix(" ms"),
-                    );
-                });
-                if effect != qp.effect || duration != qp.duration_ms {
+                // Taller than a 1080p screen: scrolled, as tall as the screen allows.
+                let tallest = (ui.ctx().content_rect().height() - 100.0).max(200.0);
+                egui::ScrollArea::vertical()
+                    .max_height(tallest)
+                    .min_scrolled_height(tallest)
+                    .show(ui, |ui| self.settings_content(ui, view));
+            });
+        self.settings_open = open;
+    }
+
+    /// What the settings window holds.
+    fn settings_content(&mut self, ui: &mut egui::Ui, view: &View<'_>) {
+        let state = view.state;
+        ui.label(RichText::new("Quick Play").strong());
+        let qp = state.quick_play;
+        let (mut effect, mut duration) = (qp.effect, qp.duration_ms);
+        ui.horizontal(|ui| {
+            for e in stinger::EFFECTS {
+                ui.radio_value(&mut effect, e, describe_effect(e));
+            }
+            ui.add_enabled(
+                effect == Effect::Fade,
+                egui::DragValue::new(&mut duration)
+                    .range(0..=MAX_TRANSITION_MS)
+                    .speed(10)
+                    .suffix(" ms"),
+            );
+        });
+        if effect != qp.effect || duration != qp.duration_ms {
+            self.send(
+                ui,
+                view,
+                Command::SetQuickPlay {
+                    effect,
+                    duration_ms: duration,
+                },
+            );
+        }
+
+        ui.separator();
+        ui.label(RichText::new("Vidéos").strong());
+        let mut auto: AutoPlay = state.auto_play;
+        ui.checkbox(
+            &mut auto.play_on_transition,
+            "Démarrer la vidéo quand elle passe au Program",
+        );
+        ui.checkbox(&mut auto.restart_on_transition, "… depuis le début");
+        ui.checkbox(
+            &mut auto.pause_after_transition,
+            "Mettre en pause la vidéo qui quitte le Program",
+        );
+        if auto != state.auto_play {
+            self.send(ui, view, Command::SetAutoPlay(auto));
+        }
+
+        ui.separator();
+        ui.label(RichText::new("Overlays (entrée et sortie)").strong());
+        egui::Grid::new("vma.overlay_transitions").show(ui, |ui| {
+            for channel in OverlayChannel::ALL {
+                let n = channel.number();
+                let current = state.overlay(channel).transition;
+                let (mut effect, mut duration) = (current.effect, current.duration_ms);
+                egui::ComboBox::from_label(format!("Overlay {n}"))
+                    .selected_text(describe_effect(effect))
+                    .show_ui(ui, |ui| {
+                        for e in [Effect::Fade, Effect::Cut] {
+                            ui.selectable_value(&mut effect, e, describe_effect(e));
+                        }
+                    });
+                ui.add_enabled(
+                    effect == Effect::Fade,
+                    egui::DragValue::new(&mut duration)
+                        .range(0..=MAX_TRANSITION_MS)
+                        .speed(10)
+                        .suffix(" ms"),
+                );
+                ui.end_row();
+                if effect != current.effect || duration != current.duration_ms {
                     self.send(
                         ui,
                         view,
-                        Command::SetQuickPlay {
+                        Command::SetOverlayTransition {
+                            channel,
                             effect,
                             duration_ms: duration,
                         },
                     );
                 }
+            }
+        });
 
-                ui.separator();
-                ui.label(RichText::new("Vidéos").strong());
-                let mut auto: AutoPlay = state.auto_play;
-                ui.checkbox(
-                    &mut auto.play_on_transition,
-                    "Démarrer la vidéo quand elle passe au Program",
-                );
-                ui.checkbox(&mut auto.restart_on_transition, "… depuis le début");
-                ui.checkbox(
-                    &mut auto.pause_after_transition,
-                    "Mettre en pause la vidéo qui quitte le Program",
-                );
-                if auto != state.auto_play {
-                    self.send(ui, view, Command::SetAutoPlay(auto));
-                }
+        ui.separator();
+        self.stinger_settings(ui, view);
 
-                ui.separator();
-                ui.label(RichText::new("Overlays (entrée et sortie)").strong());
-                egui::Grid::new("vma.overlay_transitions").show(ui, |ui| {
-                    for channel in OverlayChannel::ALL {
-                        let n = channel.number();
-                        let current = state.overlay(channel).transition;
-                        let (mut effect, mut duration) = (current.effect, current.duration_ms);
-                        egui::ComboBox::from_label(format!("Overlay {n}"))
-                            .selected_text(describe_effect(effect))
-                            .show_ui(ui, |ui| {
-                                for e in [Effect::Fade, Effect::Cut] {
-                                    ui.selectable_value(&mut effect, e, describe_effect(e));
-                                }
-                            });
-                        ui.add_enabled(
-                            effect == Effect::Fade,
-                            egui::DragValue::new(&mut duration)
-                                .range(0..=MAX_TRANSITION_MS)
-                                .speed(10)
-                                .suffix(" ms"),
-                        );
-                        ui.end_row();
-                        if effect != current.effect || duration != current.duration_ms {
-                            self.send(
-                                ui,
-                                view,
-                                Command::SetOverlayTransition {
-                                    channel,
-                                    effect,
-                                    duration_ms: duration,
-                                },
-                            );
-                        }
-                    }
-                });
+        ui.separator();
+        ui.label(RichText::new("Affichage").strong());
+        ui.horizontal(|ui| {
+            ui.label("Vignettes des inputs");
+            for size in ThumbSize::ALL {
+                ui.radio_value(&mut self.thumbs, size, size.label());
+            }
+        });
 
-                ui.separator();
-                self.stinger_settings(ui, view);
+        ui.separator();
+        ui.label(RichText::new("Mixage des Fade").strong());
+        let mut domain = state.mix_domain;
+        ui.radio_value(
+            &mut domain,
+            MixDomain::Gamma,
+            "Gamma (comme un mélangeur broadcast)",
+        );
+        ui.radio_value(&mut domain, MixDomain::Linear, "Lumière linéaire");
+        if domain != state.mix_domain {
+            self.send(ui, view, Command::SetMixDomain { domain });
+        }
 
-                ui.separator();
-                ui.label(RichText::new("Affichage").strong());
-                ui.horizontal(|ui| {
-                    ui.label("Vignettes des inputs");
-                    for size in ThumbSize::ALL {
-                        ui.radio_value(&mut self.thumbs, size, size.label());
-                    }
-                });
+        ui.separator();
+        self.multiview_section(ui, view);
 
-                ui.separator();
-                ui.label(RichText::new("Mixage des Fade").strong());
-                let mut domain = state.mix_domain;
-                ui.radio_value(
-                    &mut domain,
-                    MixDomain::Gamma,
-                    "Gamma (comme un mélangeur broadcast)",
-                );
-                ui.radio_value(&mut domain, MixDomain::Linear, "Lumière linéaire");
-                if domain != state.mix_domain {
-                    self.send(ui, view, Command::SetMixDomain { domain });
-                }
+        ui.separator();
+        self.api_section(ui, view);
 
-                ui.separator();
-                self.multiview_section(ui, view);
-
-                ui.separator();
-                self.api_section(ui, view);
-            });
-        self.settings_open = open;
+        ui.separator();
+        self.guest_server_section(ui, view);
     }
 }
 

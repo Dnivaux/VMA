@@ -91,11 +91,26 @@ ne passe que par le réseau local.
 - [ ] OBS, « Paramètres → Stream » : service « WHIP », serveur
   `https://<adresse de la machine>:8443/whip`, jeton Bearer = la fin du lien (les 32
   caractères après `/invite/`). « Démarrer le streaming ».
-- [ ] Noter si OBS accepte le certificat auto-signé de VMA. S'il refuse, noter le message :
-  il faudra un certificat fourni par l'opérateur, qui n'a pas encore de réglage (question
-  de la revue 7B).
+- [ ] Noter si OBS accepte le certificat auto-signé de VMA. S'il refuse, noter le message,
+  puis refaire avec un certificat fourni (section suivante).
 - [ ] S'il passe : l'input est « Connecté », image et son d'OBS dans VMA, synchro des lèvres.
   « Arrêter le streaming » : l'input revient à « En attente de l'invité ».
+
+## Certificat fourni
+Il faut un vrai certificat pour un nom qui mène à la machine VMA sur le réseau (par exemple
+un nom du domaine de l'opérateur, et une entrée DNS locale ou le fichier `hosts` des
+appareils vers l'adresse de la machine).
+- [ ] Réglages → Invités à distance : « Certificat fourni », « Choisir… » le certificat
+  (chaîne complète, PEM) et la clé ; « Nom dans les liens » : le nom du certificat ;
+  « Appliquer au serveur des invités ». Le serveur est de nouveau « à l'écoute ».
+- [ ] Le lien de l'invité donne ce nom (`https://<nom>:8443/invite/…`), sans la note sur
+  l'avertissement. Sur le téléphone, la page s'ouvre **sans avertissement** de certificat.
+- [ ] OBS en WHIP avec `https://<nom>:8443/whip` : il se connecte.
+- [ ] Mauvais fichier (la clé d'un autre certificat, ou un fichier qui n'est pas du PEM) :
+  « Serveur des invités non démarré : … » dans les réglages et dans ceux de l'invité.
+  Revenir au « Certificat auto-signé de VMA » : le serveur repart.
+- [ ] Un invité en direct pendant « Appliquer » : il reste en direct.
+- [ ] Quitter VMA et le relancer : le réglage est gardé.
 
 ## Le direct n'en souffre pas
 - [ ] Pendant tout le test, Statistiques : 0 image manquée, 0 répétée au Program, même

@@ -213,13 +213,20 @@ impl Api {
 
     /// Starts the guests' server (ADR 0019 § 2): it listens on `config.address` while a guest
     /// has a link, and hands the guests' offers to their `doors`. Its certificate is read (or
-    /// made) now.
+    /// made) now: if it cannot be, the server stays `Failed` with why.
     pub fn start_guests(
         &mut self,
         config: &guests::GuestServerConfig,
         doors: vma_engine::GuestDoors,
     ) -> Result<(), guests::GuestServerError> {
-        let tls = std::sync::Arc::new(guests::tls_config(&config.tls)?);
+        let tls = match guests::tls_config(&config.tls) {
+            Ok(tls) => std::sync::Arc::new(tls),
+            Err(e) => {
+                let failed = ServerStatus::Failed(e.to_string());
+                self.guests = Some(std::sync::Arc::new(std::sync::Mutex::new(failed)));
+                return Err(e);
+            }
+        };
         let status = std::sync::Arc::new(std::sync::Mutex::new(ServerStatus::Off));
         if let Some(runtime) = &self.runtime {
             runtime.spawn(guests::run(

@@ -64,6 +64,47 @@ pub enum GuestTls {
     Provided { cert: PathBuf, key: PathBuf },
 }
 
+/// What the operator sets for the guests' server (Réglages → Invités à distance), kept in
+/// VMA's `settings.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct GuestSettings {
+    /// The operator's certificate rather than VMA's self-signed one.
+    pub provided: bool,
+    /// Its chain (the server's certificate first) and its private key, in PEM; kept when
+    /// `provided` is off, for the next time.
+    pub cert: PathBuf,
+    pub key: PathBuf,
+    /// The name the links give with a provided certificate: one it is made for
+    /// (`vma.example.org`), that leads to this machine. Empty: this machine's address.
+    pub host: String,
+}
+
+impl GuestSettings {
+    /// The certificate to serve; VMA's own is kept in `dir`.
+    pub fn tls(&self, dir: PathBuf) -> GuestTls {
+        if self.provided {
+            GuestTls::Provided {
+                cert: self.cert.clone(),
+                key: self.key.clone(),
+            }
+        } else {
+            GuestTls::SelfSigned { dir }
+        }
+    }
+
+    /// The name the links give instead of this machine's address, if any.
+    pub fn link_host(&self) -> Option<&str> {
+        let host = self.host.trim();
+        (self.provided && !host.is_empty()).then_some(host)
+    }
+
+    /// Whether they can be applied: a provided certificate needs both of its files.
+    pub fn is_complete(&self) -> bool {
+        !self.provided || !(self.cert.as_os_str().is_empty() || self.key.as_os_str().is_empty())
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum GuestServerError {
     #[error("certificate {path}: {error}")]
@@ -476,5 +517,52 @@ impl axum::serve::Listener for TlsListener {
 
     fn local_addr(&self) -> std::io::Result<Self::Addr> {
         Ok(self.local)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_settings_say_which_certificate_and_which_name() {
+        let dir = PathBuf::from("/config");
+        let mut settings = GuestSettings {
+            provided: false,
+            cert: "chain.pem".into(),
+            key: "key.pem".into(),
+            host: " vma.example.org ".into(),
+        };
+        // Off: VMA's own, this machine's address, even with files and a name kept.
+        assert_eq!(
+            settings.tls(dir.clone()),
+            GuestTls::SelfSigned { dir: dir.clone() }
+        );
+        assert_eq!(settings.link_host(), None);
+        assert!(settings.is_complete());
+        settings.provided = true;
+        assert_eq!(
+            settings.tls(dir.clone()),
+            GuestTls::Provided {
+                cert: "chain.pem".into(),
+                key: "key.pem".into()
+            }
+        );
+        assert_eq!(settings.link_host(), Some("vma.example.org"));
+        settings.host = "  ".into();
+        assert_eq!(settings.link_host(), None);
+        settings.key = PathBuf::new();
+        assert!(
+            !settings.is_complete(),
+            "a provided certificate needs its key"
+        );
+    }
+
+    #[test]
+    fn settings_without_the_guests_read_as_the_self_signed_certificate() {
+        let read: GuestSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(read, GuestSettings::default());
+        assert!(!read.provided);
     }
 }

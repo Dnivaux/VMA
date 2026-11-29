@@ -13,8 +13,10 @@ pub struct ApiView<'a> {
     pub status: &'a ApiStatus,
     /// `false`: VMA was started with `--no-api`.
     pub enabled: bool,
-    /// The guests' server (ADR 0019), and the address of this machine its links give.
+    /// The guests' server (ADR 0019), its settings, and the name its links give (this
+    /// machine's address, or the provided certificate's name).
     pub guests: &'a vma_api::ServerStatus,
+    pub guest_settings: &'a vma_api::guests::GuestSettings,
     pub guest_host: &'a str,
 }
 
@@ -22,11 +24,18 @@ impl ApiView<'static> {
     /// No API (tests).
     pub fn none() -> Self {
         static NONE: std::sync::OnceLock<ApiStatus> = std::sync::OnceLock::new();
+        static NO_GUESTS: vma_api::guests::GuestSettings = vma_api::guests::GuestSettings {
+            provided: false,
+            cert: std::path::PathBuf::new(),
+            key: std::path::PathBuf::new(),
+            host: String::new(),
+        };
         Self {
             settings: ApiSettings::default(),
             status: NONE.get_or_init(ApiStatus::default),
             enabled: false,
             guests: &vma_api::ServerStatus::Off,
+            guest_settings: &NO_GUESTS,
             guest_host: "localhost",
         }
     }

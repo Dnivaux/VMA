@@ -35,8 +35,19 @@ est décrit dans [`io-gst.md`](io-gst.md) § « Phase 7B ».
   - Par défaut, VMA fabrique un certificat auto-signé au premier usage et le garde dans son
     dossier de configuration (`guest-cert.pem`, et `guest-key.pem` lisible par son seul
     propriétaire). L'invité accepte l'avertissement de son navigateur une fois.
-  - L'opérateur peut fournir le sien (`GuestTls::Provided`) ; ce réglage n'est pas
-    encore dans l'interface (question de la revue 7B).
+  - L'opérateur peut fournir le sien (`GuestTls::Provided`), dans **Réglages → Invités à
+    distance** (`GuestSettings`, gardé dans `settings.json` avec les réglages des API) :
+    - « Certificat auto-signé de VMA » (par défaut) ou « Certificat fourni » ;
+    - le certificat (la chaîne complète en PEM, celui du serveur en premier) et sa clé
+      privée (PEM), choisis dans un dialogue ; les deux sont nécessaires pour appliquer ;
+    - « Nom dans les liens » : le nom pour lequel le certificat a été fait, qui mène à
+      cette machine ; vide, les liens donnent l'adresse de cette machine ;
+    - « Appliquer au serveur des invités » rouvre le serveur (et les API de contrôle, qui
+      partagent son runtime) ; un invité en direct le reste, ses médias ne passent pas par
+      ce serveur.
+  - Un certificat illisible, ou une clé qui n'est pas la sienne : le serveur ne démarre
+    pas, et la raison s'affiche dans ces réglages et dans ceux de chaque invité (« Serveur
+    des invités non démarré : … »).
   - Une poignée de main TLS se fait sur sa propre tâche, 10 s au plus : un client lent ne
     retient pas les autres.
 - **Routes** (RFC 9725, sans trickle ICE) :
@@ -116,5 +127,7 @@ est décrit dans [`io-gst.md`](io-gst.md) § « Phase 7B ».
 | Lecteur sans H264 : le retour en VP8 | `io-gst` `outputs::tests::a_guest_without_h264_receives_vp8` | CI (Linux) |
 | Page de l'invité avec un vrai navigateur (Chromium sans fenêtre, fausse caméra, certificat auto-signé accepté) : l'input invité passe en direct et son retour vit, sans boucle de reconnexion | `vma` `tests/guest_page.rs` `a_browser_guest_joins_and_receives_the_show` | ignoré (Chromium) : machine de dev |
 | UI : « Invité à distance » ajoute un invité avec son lien ; ses réglages donnent le lien à copier, « Nouveau lien », « Révoquer » | `ui` `switcher::{a_guest_is_added_with_a_link_of_its_own, a_guest_link_is_copied_renewed_or_revoked}` | CI |
+| Certificat fourni : servi sous son nom (page, WHIP), aucun certificat auto-signé fabriqué ; illisible ou clé d'un autre certificat → serveur non démarré, avec la raison | `vma-api` `guests::{a_provided_certificate_is_served_under_its_name, a_wrong_provided_certificate_is_told}`, `guests::tests::*` | CI |
+| UI : Réglages → Invités à distance règle le certificat fourni (fichiers, nom dans les liens), appliqué seulement complet ; le lien de l'invité donne alors ce nom, sans l'avertissement du certificat auto-signé | `ui` `switcher::a_provided_certificate_is_set_for_the_guests` | CI |
 | API compat : `VideoCall`, `callConnected`, le lien jamais écrit | `vma-api` `compat::xml::tests::a_guest_is_a_video_call` | CI |
 | *Mix-minus* : le Master sans la tranche de l'invité, après le fader du Master ; un invité sans son entend tout | `audio` `mixer::tests::a_mix_minus_is_the_master_without_its_strip` ; `engine` `audio::tests::a_guest_hears_the_master_without_itself` | CI |

@@ -53,6 +53,13 @@ impl Drop for Rig {
 
 impl Rig {
     fn new(name: &str) -> Self {
+        Self::with(name, |dir| GuestTls::SelfSigned {
+            dir: dir.to_owned(),
+        })
+    }
+
+    /// The server with the certificate `tls` gives for the test's folder.
+    fn with(name: &str, tls: impl FnOnce(&std::path::Path) -> GuestTls) -> Self {
         let (commands, state) = headless(State::new(Format {
             rate: FrameRate::FPS_50,
             resolution: Resolution::HD_1080,
@@ -69,7 +76,7 @@ impl Rig {
         api.start_guests(
             &GuestServerConfig {
                 address: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
-                tls: GuestTls::SelfSigned { dir: dir.clone() },
+                tls: tls(&dir),
             },
             doors.clone(),
         )
@@ -155,8 +162,18 @@ struct Answer {
     body: String,
 }
 
-/// One HTTPS request, trusting only `certificate`.
+/// One HTTPS request to `localhost`, trusting only `certificate`.
 fn https(
+    port: u16,
+    certificate: &rustls_pki_types::CertificateDer<'static>,
+    request: &str,
+) -> Answer {
+    https_to("localhost", port, certificate, request)
+}
+
+/// One HTTPS request to 127.0.0.1 under the name `server`, trusting only `certificate`.
+fn https_to(
+    server: &str,
     port: u16,
     certificate: &rustls_pki_types::CertificateDer<'static>,
     request: &str,
@@ -170,7 +187,7 @@ fn https(
     .unwrap()
     .with_root_certificates(roots)
     .with_no_client_auth();
-    let name = rustls_pki_types::ServerName::try_from("localhost").unwrap();
+    let name = rustls_pki_types::ServerName::try_from(server.to_owned()).unwrap();
     let connection = rustls::ClientConnection::new(Arc::new(config), name).unwrap();
     let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
     tcp.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
@@ -405,4 +422,97 @@ fn the_return_is_asked_for_through_the_same_link() {
     assert_eq!(https(port, &cert, &plain("DELETE", &location)).status, 200);
     let session: u64 = location.rsplit('/').next().unwrap().parse().unwrap();
     assert!(back.left(session));
+}
+
+/// A certificate for `names` and its key, written in `dir` as `<stem>-cert.pem` and
+/// `<stem>-key.pem`: (certificate, key, the certificate as a client trusts it).
+fn made_certificate(
+    dir: &std::path::Path,
+    stem: &str,
+    names: &[&str],
+) -> (PathBuf, PathBuf, rustls_pki_types::CertificateDer<'static>) {
+    let made = rcgen::generate_simple_self_signed(
+        names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>(),
+    )
+    .unwrap();
+    let (cert, key) = (
+        dir.join(format!("{stem}-cert.pem")),
+        dir.join(format!("{stem}-key.pem")),
+    );
+    std::fs::write(&cert, made.cert.pem()).unwrap();
+    std::fs::write(&key, made.signing_key.serialize_pem()).unwrap();
+    (cert, key, made.cert.der().clone())
+}
+
+/// ADR 0019, question A: the operator's certificate is served (under its own name), and VMA
+/// makes none of its own.
+#[test]
+fn a_provided_certificate_is_served_under_its_name() {
+    let mut trusted = None;
+    let rig = Rig::with("provided", |dir| {
+        let (cert, key, der) = made_certificate(dir, "operator", &["vma.example.org"]);
+        trusted = Some(der);
+        GuestTls::Provided { cert, key }
+    });
+    let trusted = trusted.unwrap();
+    let (_, link) = rig.guest();
+    let port = rig.listening();
+    let page = https_to(
+        "vma.example.org",
+        port,
+        &trusted,
+        &plain("GET", &format!("/invite/{link}")),
+    );
+    assert_eq!(page.status, 200, "{}", page.head);
+    let offer = https_to(
+        "vma.example.org",
+        port,
+        &trusted,
+        &post(&format!("/whip/{link}"), "", "v=0"),
+    );
+    assert_eq!(offer.status, 201, "{}", offer.head);
+    assert!(
+        !rig.dir.join(vma_api::guests::CERT_FILE).exists(),
+        "no self-signed certificate made"
+    );
+}
+
+/// A provided certificate that cannot be read, or whose key is not its own: the server does
+/// not start, and says why.
+#[test]
+fn a_wrong_provided_certificate_is_told() {
+    let dir = folder("wrong-certificate");
+    let (cert, _, _) = made_certificate(&dir, "one", &["vma.example.org"]);
+    let (_, other_key, _) = made_certificate(&dir, "two", &["vma.example.org"]);
+    let cases = [
+        (dir.join("missing.pem"), other_key.clone(), "missing.pem"),
+        (cert.clone(), dir.join("missing-key.pem"), "missing-key.pem"),
+        (cert, other_key, "TLS"),
+    ];
+    for (cert, key, told) in cases {
+        let (commands, state) = headless(State::new(Format {
+            rate: FrameRate::FPS_50,
+            resolution: Resolution::HD_1080,
+        }))
+        .unwrap();
+        let off = ApiConfig {
+            native: None,
+            compat_http: None,
+            compat_tcp: None,
+        };
+        let mut api = Api::start(&off, commands, state).unwrap();
+        let started = api.start_guests(
+            &GuestServerConfig {
+                address: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+                tls: GuestTls::Provided { cert, key },
+            },
+            GuestDoors::default(),
+        );
+        assert!(started.is_err(), "{told}");
+        match api.guest_status() {
+            ServerStatus::Failed(why) => assert!(why.contains(told), "{told}: {why}"),
+            other => panic!("{told}: {other:?}"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
 }
