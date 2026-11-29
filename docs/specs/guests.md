@@ -35,8 +35,8 @@ est décrit dans [`io-gst.md`](io-gst.md) § « Phase 7B ».
   - Par défaut, VMA fabrique un certificat auto-signé au premier usage et le garde dans son
     dossier de configuration (`guest-cert.pem`, et `guest-key.pem` lisible par son seul
     propriétaire). L'invité accepte l'avertissement de son navigateur une fois.
-  - L'opérateur peut fournir le sien (`GuestTls::Provided`) ; le réglage arrive à
-    l'étape 7B.5.
+  - L'opérateur peut fournir le sien (`GuestTls::Provided`) ; ce réglage n'est pas
+    encore dans l'interface (question de la revue 7B).
   - Une poignée de main TLS se fait sur sa propre tâche, 10 s au plus : un client lent ne
     retient pas les autres.
 - **Routes** (RFC 9725, sans trickle ICE) :

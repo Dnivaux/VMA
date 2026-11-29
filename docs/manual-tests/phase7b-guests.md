@@ -1,0 +1,109 @@
+# Test manuel — Invités à distance sur de vrais appareils (Phase 7B, étape 6)
+
+**But** : vérifier sur de vrais téléphones et ordinateurs ce que la CI, l'essai avec Chromium
+sans fenêtre et le soak G11 couvrent avec des clients de test. Points à regarder : le
+certificat auto-signé, la caméra et le micro du navigateur, le réseau local, le retour et son
+*mix-minus*, les coupures. Critères G6–G8 de [`phase-7.md`](../specs/phase-7.md), ADR 0019,
+[`guests.md`](../specs/guests.md).
+
+À faire en build release (`cargo run --release`, ou le paquet Windows). Pour chaque case,
+noter ce qui a été vu, surtout quand ça ne va pas : les différences entre navigateurs ne se
+voient qu'ici.
+
+**Hors de ce test** : Internet. Sans tunnel HTTPS ni serveur TURN (ADR 0019, Q8), un invité
+ne passe que par le réseau local.
+
+## Matériel
+- [ ] Machine VMA : `…` (Linux / Windows), adresse sur le réseau local : `…`
+- [ ] Réseau : Wi-Fi / câble, même réseau pour tous les appareils (pas un réseau « invités »
+  qui isole les appareils les uns des autres)
+- [ ] Téléphone Android, Chrome : modèle `…`, version `…`
+- [ ] iPhone ou iPad, Safari : modèle `…`, version d'iOS `…`
+- [ ] Ordinateur, Firefox ou Chrome : `…`
+- [ ] OBS Studio 30 ou plus récent (sortie WHIP) : version `…`
+- [ ] Un casque pour au moins un invité
+
+## Préparer un invité
+- [ ] « Ajouter un input → Invité à distance » : l'input « Invité 1 » apparaît. Dans ses
+  réglages (double-clic), section « Invité » : « En attente de l'invité ».
+- [ ] Le lien commence par `https://<adresse de la machine sur le réseau>:8443/invite/` ;
+  ce n'est ni `127.0.0.1` ni une adresse d'une autre interface (VPN, Docker). Noter
+  l'adresse affichée : `…`
+- [ ] « Copier le lien », puis l'envoyer au téléphone (message, courriel, QR code).
+- [ ] Windows : au premier invité, le pare-feu demande d'autoriser VMA. Accepter pour les
+  réseaux privés. Noter ce qui se passe si on refuse.
+
+## Rejoindre (à faire sur chaque navigateur)
+- [ ] Ouvrir le lien : le navigateur avertit que le certificat n'est pas reconnu. L'accepter,
+  et noter le chemin : Chrome « Paramètres avancés → Continuer vers le site » ; Safari
+  « Afficher les détails → visiter ce site web ». À la visite suivante, il ne demande plus.
+- [ ] Le navigateur demande la caméra et le micro : accepter. L'aperçu « Vous » montre la
+  caméra, le vumètre bouge avec la voix, « Prêt. Vérifiez votre image et votre son, puis
+  rejoignez. »
+- [ ] Choisir l'autre caméra (avant / arrière) et un autre micro s'il y en a : l'aperçu
+  change.
+- [ ] « Rejoindre » : « En direct : vous êtes à l'émission. » en quelques secondes. Dans VMA,
+  l'input passe à « Connecté », son image et son son arrivent (vumètre de sa tranche).
+- [ ] « L'émission » montre le Program, avec son son ; noter s'il faut toucher l'écran pour
+  entendre le son (règles de lecture automatique d'iOS).
+- [ ] Image dans VMA : orientation juste en portrait et en paysage, pas d'image figée.
+  Noter la résolution et la cadence vues dans Statistiques : `…`
+- [ ] Synchro : les lèvres de l'invité avec sa voix, dans VMA (Preview ou Program).
+- [ ] Délai aller-retour : l'invité tape dans ses mains ; noter au bout de combien de temps
+  il se voit dans « L'émission » : `…`
+
+## Le retour et son *mix-minus*
+- [ ] Avec un casque : l'invité **n'entend pas sa propre voix** dans le retour. Il entend
+  les autres sources du mix (un fichier, un micro de VMA, l'autre invité).
+- [ ] Deux invités en même temps (deux appareils, deux inputs) : chacun entend l'autre, pas
+  lui-même. Les deux retours montrent le même Program.
+- [ ] Sans casque (haut-parleur du téléphone) : l'autre invité et le Program n'ont pas
+  d'écho de leur propre voix (annulation d'écho du navigateur). Noter ce qu'on entend.
+- [ ] « Couper le micro » : plus de son de cet invité dans VMA, le bouton devient « Rétablir
+  le micro » ; « Rétablir le micro » rend le son.
+- [ ] Changer de caméra pendant la session : l'image change dans VMA sans que l'input
+  passe à « Déconnecté ».
+
+## Coupures et départs
+- [ ] Couper le Wi-Fi du téléphone 10 s : la page affiche « Connexion perdue, nouvel
+  essai… » ; VMA affiche « Déconnecté : en attente de son retour », signal perdu sur
+  l'input. Remettre le Wi-Fi : retour tout seul en quelques secondes, sans rien toucher.
+- [ ] iPhone : verrouiller l'écran 30 s, ou passer à une autre app, puis revenir. Noter si
+  l'image s'arrête et si la session reprend toute seule.
+- [ ] « Quitter » : « Vous avez quitté l'émission. » ; l'input revient à « En attente de
+  l'invité » tout de suite (pas après un délai).
+- [ ] Fermer l'onglet sans « Quitter » : l'input passe à « Déconnecté » en quelques
+  secondes. Rouvrir le lien : on peut rejoindre de nouveau.
+- [ ] Ouvrir le même lien dans un second onglet (ou un second appareil) pendant la session :
+  le second ne prend pas la place du premier ; il réessaie toutes les 2 s, et entre quand
+  le premier quitte.
+
+## Liens
+- [ ] « Nouveau lien » pendant la session : l'invité est coupé aussitôt, sa page affiche
+  « Ce lien n'est plus valable : demandez-en un nouveau. » et ne réessaie plus. L'ancien
+  lien, rouvert, ne montre plus la page. Le nouveau lien marche.
+- [ ] « Révoquer » : de même ; « Aucun lien : révoqué » dans les réglages.
+- [ ] Quatre invités : « Invité à distance » est grisé au-delà, avec « 4 invités au plus ».
+- [ ] Enregistrer le projet, quitter VMA, le rouvrir : les liens donnés marchent encore
+  (`secrets.json`), et l'invité peut rejoindre.
+
+## OBS (WHIP)
+- [ ] OBS, « Paramètres → Stream » : service « WHIP », serveur
+  `https://<adresse de la machine>:8443/whip`, jeton Bearer = la fin du lien (les 32
+  caractères après `/invite/`). « Démarrer le streaming ».
+- [ ] Noter si OBS accepte le certificat auto-signé de VMA. S'il refuse, noter le message :
+  il faudra un certificat fourni par l'opérateur, qui n'a pas encore de réglage (question
+  de la revue 7B).
+- [ ] S'il passe : l'input est « Connecté », image et son d'OBS dans VMA, synchro des lèvres.
+  « Arrêter le streaming » : l'input revient à « En attente de l'invité ».
+
+## Le direct n'en souffre pas
+- [ ] Pendant tout le test, Statistiques : 0 image manquée, 0 répétée au Program, même
+  pendant les coupures et les départs.
+- [ ] Stream ou enregistrement en cours pendant un invité : pas de saut dans le fichier.
+
+## API
+- [ ] `curl "http://127.0.0.1:8088/api/"` : l'invité est un input `type="VideoCall"`, avec
+  `callConnected="True"` pendant la session et `"False"` hors session ; le lien n'apparaît
+  nulle part.
+- [ ] Companion, module de la référence : noter ce qu'il montre des inputs invités.
