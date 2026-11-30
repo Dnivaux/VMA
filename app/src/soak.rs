@@ -81,6 +81,8 @@ pub struct SoakContext {
     pub io: Option<vma_io_gst::IoProbe>,
     /// Where the guests' server keeps its certificate (`--guest-load`).
     pub config_folder: std::path::PathBuf,
+    /// Where the native API listens (`--auto-load`), if it does.
+    pub native_api: Option<std::net::SocketAddr>,
 }
 
 #[derive(Debug)]
@@ -413,6 +415,17 @@ fn run(
     } else {
         None
     };
+    // 7C, G11: the sound director and an automate following the pictures for the whole run.
+    let auto_load = if options.auto_load {
+        Some(crate::auto_load::AutoLoad::start(
+            soak.commands.clone(),
+            soak.state.clone(),
+            soak.config.rate,
+            soak.native_api,
+        )?)
+    } else {
+        None
+    };
     // F7: the replay at work for the whole run.
     let replay_load = match &options.replay_load {
         Some(folder) => Some(crate::replay_load::ReplayLoad::start(
@@ -671,6 +684,7 @@ fn run(
     let api_load = api_load.map(crate::api_load::ApiLoad::finish);
     let replay_load = replay_load.map(crate::replay_load::ReplayLoad::finish);
     let ptz_load = ptz_load.map(crate::ptz_load::PtzLoad::finish);
+    let auto_load = auto_load.map(crate::auto_load::AutoLoad::finish);
     // The guests stay connected until the report is written.
     let (guest_load, guests_online) = guest_load.map(crate::guest_load::GuestLoad::finish).unzip();
     if options.hostile {
@@ -698,6 +712,7 @@ fn run(
         replay_load: replay_load.as_ref(),
         ptz_load: ptz_load.as_ref(),
         guest_load: guest_load.as_ref(),
+        auto_load: auto_load.as_ref(),
     };
     let (report, passed) = report(options, soak, &run);
     if let Some(dir) = options
@@ -751,6 +766,7 @@ struct Run<'a> {
     ptz_load: Option<&'a crate::ptz_load::PtzLoadReport>,
     /// `--guest-load`: what the two guests received (7B, G11).
     guest_load: Option<&'a crate::guest_load::GuestLoadReport>,
+    auto_load: Option<&'a crate::auto_load::AutoLoadReport>,
     /// `--replay-load`: what the replay did (F7).
     replay_load: Option<&'a crate::replay_load::ReplayLoadReport>,
 }
@@ -1160,7 +1176,10 @@ fn report(options: &SoakOptions, soak: &SoakContext, run: &Run<'_>) -> (String, 
             .is_none_or(crate::ptz_load::PtzLoadReport::passed)
         && run
             .guest_load
-            .is_none_or(crate::guest_load::GuestLoadReport::passed);
+            .is_none_or(crate::guest_load::GuestLoadReport::passed)
+        && run
+            .auto_load
+            .is_none_or(crate::auto_load::AutoLoadReport::passed);
     let mode = if options.hostile { "hostile" } else { "calme" };
     let ms = |d: Duration| format!("{:.3} ms", d.as_secs_f64() * 1000.0);
 
@@ -1503,6 +1522,9 @@ fn report(options: &SoakOptions, soak: &SoakContext, run: &Run<'_>) -> (String, 
     }
     if let Some(ptz) = run.ptz_load {
         crate::ptz_load::write_report(&mut s, ptz);
+    }
+    if let Some(automates) = run.auto_load {
+        crate::auto_load::write_report(&mut s, automates);
     }
     if let Some(guests) = run.guest_load {
         crate::guest_load::write_report(&mut s, guests);

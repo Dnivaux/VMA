@@ -163,6 +163,14 @@ impl ApiControl {
         }
     }
 
+    /// Where the native API listens, if it does.
+    pub fn native_address(&self) -> Option<std::net::SocketAddr> {
+        match &self.status.native {
+            vma_api::ServerStatus::Listening(address) => Some(*address),
+            _ => None,
+        }
+    }
+
     pub fn view(&mut self) -> ApiView<'_> {
         self.guest_status = self
             .api

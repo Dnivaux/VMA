@@ -17,6 +17,9 @@ vma-io-gst.workspace = true
 vma-project.workspace = true
 vma-api.workspace = true
 vma-ptz.workspace = true
+vma-auto.workspace = true
+tungstenite.workspace = true
+serde_json.workspace = true
 eframe = { workspace = true, features = ["wgpu", "default_fonts", "wayland", "x11", "accesskit"] }
 egui.workspace = true
 egui-wgpu.workspace = true

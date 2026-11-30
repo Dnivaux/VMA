@@ -1,6 +1,7 @@
 //! VMA — main binary: wires the window, the engine and the UI together.
 
 mod api_load;
+mod auto_load;
 mod cli;
 mod guest_load;
 mod ptz_load;
@@ -515,9 +516,12 @@ impl<'a> App<'a> {
             .unwrap_or_default();
         let soak_context = soak_options.map(|options| {
             // Not with the replay at work: « Rejouer » takes the Program and gives it back; nor
-            // with the PTZ load, which drives the Preview and the Program itself.
-            let transitions =
-                inputs.len() >= 2 && options.replay_load.is_none() && !options.ptz_load;
+            // with the PTZ load, which drives the Preview and the Program itself; nor with the
+            // automates' load, whose director switches the Program.
+            let transitions = inputs.len() >= 2
+                && options.replay_load.is_none()
+                && !options.ptz_load
+                && !options.auto_load;
             (
                 options,
                 soak::SoakContext {
@@ -539,6 +543,7 @@ impl<'a> App<'a> {
                     feeds: engine.feeds(),
                     io: io.as_ref().map(vma_io_gst::IoRuntime::probe),
                     config_folder: startup.config_folder.clone(),
+                    native_api: api.native_address(),
                 },
             )
         });

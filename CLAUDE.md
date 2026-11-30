@@ -62,6 +62,7 @@ cargo run --release -- --soak 1200 --inputs 2 --guest-load --report … # G11 (7
 # Réalisateur au son (7C, ADR 0020) : automate à part, client de /automate ; sans argument, lit
 # (ou écrit en exemple) vma-auto.json à côté du binaire. VMA_G10_TRACE=a-b : trace du test G10.
 cargo run --release -p vma-auto -- vma-auto.json
+cargo run --release -- --soak 1200 --inputs 2 --auto-load --report …  # G11 (7C) : réalisateur au son + images partagées
 # GPU perdu : noir sur les sorties pendant N s (défaut 10), puis finalisation et sortie en erreur :
 cargo run --release -- --record /tmp/vma-rec --gpu-loss-grace 5
 

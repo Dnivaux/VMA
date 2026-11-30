@@ -67,6 +67,9 @@ Options :
   --guest-load           pendant le soak, deux invités (WHIP + retour WHEP) par le serveur des
                          invités (HTTPS, 127.0.0.1:8443), l'un puis l'autre en Preview toutes
                          les 10 s, leurs retours vérifiés (images, son, mix-minus) (7B, G11)
+  --auto-load            pendant le soak, le réalisateur au son (vma-auto, par l'API native) :
+                         trois caméras, une vue large, trois micros qui parlent à tour de rôle,
+                         et un automate qui suit les images partagées (7C, G11)
   --replay-load <dossier>
                          pendant le soak, le replay au travail (F7) : les inputs enregistrés
                          pour le replay et en ISO dans ce dossier (un SSD de préférence),
@@ -167,6 +170,8 @@ pub struct SoakOptions {
     pub ptz_load: bool,
     /// Two guests and their returns at work during the soak (7B, G11).
     pub guest_load: bool,
+    /// The sound director and an automate following the pictures during the soak (7C, G11).
+    pub auto_load: bool,
 }
 
 /// Environment variable holding the stream key, to keep it out of the command line.
@@ -221,6 +226,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Options> 
     let mut replay_load = None;
     let mut ptz_load = false;
     let mut guest_load = false;
+    let mut auto_load = false;
     let mut fullscreen_source = vma_engine::ViewSource::Program;
     let mut report = None;
     let mut help = false;
@@ -296,6 +302,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Options> 
             "--api-load" => api_load = true,
             "--ptz-load" => ptz_load = true,
             "--guest-load" => guest_load = true,
+            "--auto-load" => auto_load = true,
             "--replay-load" => {
                 replay_load = Some(PathBuf::from(value::<String>(&mut args, &arg)?));
             }
@@ -331,6 +338,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Options> 
             replay_load: replay_load.clone(),
             ptz_load,
             guest_load,
+            auto_load,
         }),
         None if hostile
             || report.is_some()
@@ -338,11 +346,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Options> 
             || api_load
             || ptz_load
             || guest_load
+            || auto_load
             || replay_load.is_some() =>
         {
             bail!(
-                "--hostile, --report, --sync-check, --api-load, --ptz-load, --guest-load et \
-                 --replay-load exigent --soak"
+                "--hostile, --report, --sync-check, --api-load, --ptz-load, --guest-load, \
+                 --auto-load et --replay-load exigent --soak"
             )
         }
         None => None,
@@ -617,6 +626,7 @@ mod tests {
                 replay_load: None,
                 ptz_load: false,
                 guest_load: false,
+                auto_load: false,
             })
         );
         assert!(
@@ -635,6 +645,14 @@ mod tests {
                 .guest_load
         );
         assert!(parse_str("--guest-load").is_err());
+        assert!(
+            parse_str("--soak 60 --inputs 2 --auto-load")
+                .unwrap()
+                .soak
+                .unwrap()
+                .auto_load
+        );
+        assert!(parse_str("--auto-load").is_err());
         let o = parse_str("--soak 60 --replay-load /ssd/f7").unwrap();
         assert_eq!(o.soak.unwrap().replay_load, Some(PathBuf::from("/ssd/f7")));
         assert!(parse_str("--replay-load /ssd/f7").is_err());

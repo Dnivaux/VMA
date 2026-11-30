@@ -42,6 +42,7 @@ vma-project = { path = "crates/project" }
 vma-api = { path = "crates/api" }
 vma-replay = { path = "crates/replay" }
 vma-ptz = { path = "crates/ptz" }
+vma-auto = { path = "crates/auto" }
 
 # External crates — licence noted for each (rule 2.6). Enforced by deny.toml.
 wgpu = "30.0"                                                # MIT OR Apache-2.0
