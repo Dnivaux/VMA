@@ -410,3 +410,13 @@ Dans les réglages d'un input caméra, SRT ou NDI® (ou d'un input virtuel), sec
   caméra.
 - Tests : `switcher::{a_camera_becomes_ptz_in_its_settings,
   the_ptz_controls_send_their_commands, a_camera_on_air_moves_only_once_confirmed}`.
+
+## Automates (Phase 7C, ADR 0020)
+- **Bouton « Automate »** (icône robot), toujours visible en haut à droite, à gauche de
+  « Réglages » : bascule `SetAutomation`. Coupé à chaque démarrage. Survol : ce qu'il fait et
+  les automates connectés (« Aucun automate connecté » sinon).
+- Pendant une reprise en main, à côté du bouton, en orange : « Vous avez la main : 12 s »
+  (compte à rebours d'après `automation.held_until_ms`, redessiné toutes les 250 ms).
+- **Réglages → Automates** : « Après un geste de commutation, les automates attendent »
+  (1 à 600 s, `SetAutomationHold`), puis la liste des automates connectés.
+- Test : `switcher::the_automate_button_and_its_settings`.

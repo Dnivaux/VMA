@@ -21,6 +21,7 @@ use icons::Icon;
 
 mod about;
 mod api_settings;
+mod automation;
 mod guest;
 mod guest_settings;
 mod html_input;
@@ -380,6 +381,8 @@ impl Switcher {
                     if ui.add(icons::button(Icon::Settings, "Réglages")).clicked() {
                         self.settings_open = true;
                     }
+                    ui.separator();
+                    self.automation_button(ui, view);
                 });
             });
         });
@@ -1410,6 +1413,9 @@ impl Switcher {
 
         ui.separator();
         self.guest_server_section(ui, view);
+
+        ui.separator();
+        self.automation_section(ui, view);
     }
 }
 

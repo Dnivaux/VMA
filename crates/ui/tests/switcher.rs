@@ -3091,3 +3091,72 @@ fn a_provided_certificate_is_set_for_the_guests() {
             .is_none()
     );
 }
+
+/// ADR 0020 (G9, UI side): « Automate » is always in the top bar and toggles the automates;
+/// the operator's hold shows its countdown; Réglages → Automates sets the hold.
+#[test]
+fn the_automate_button_and_its_settings() {
+    let mut h = harness(state());
+    h.get_by_label("Automate").click();
+    h.run();
+    assert_eq!(h.state().sent(), [Command::SetAutomation { enabled: true }]);
+    assert!(h.query_by_label_contains("Vous avez la main").is_none());
+
+    let mut on = state();
+    on.apply(&Command::SetAutomation { enabled: true }).unwrap();
+    on.apply(&Command::AutomateJoined {
+        id: vma_engine::AutomateId(1),
+        name: "Réalisateur au son".into(),
+        since_ms: 0,
+    })
+    .unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    on.apply_event(&vma_engine::Event::AutomationHeld {
+        until_ms: now + 12_500,
+    });
+    let mut h = harness(on);
+    assert!(
+        ["Vous avez la main : 12 s", "Vous avez la main : 13 s"]
+            .iter()
+            .any(|text| h.query_by_label(text).is_some()),
+        "countdown missing"
+    );
+    h.get_by_label("Automate").click();
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [Command::SetAutomation { enabled: false }]
+    );
+
+    h.get_by_label("Réglages").click();
+    h.run();
+    h.get_by_label("Après un geste de commutation, les automates attendent")
+        .scroll_to_me();
+    h.run();
+    assert!(h.query_by_label("• Réalisateur au son").is_some());
+    let field = h
+        .get_all_by_role(Role::SpinButton)
+        .find(|n| {
+            n.accesskit_node().label().as_deref()
+                == Some("Après un geste de commutation, les automates attendent")
+        })
+        .unwrap()
+        .rect();
+    h.drag_at(field.center());
+    h.run();
+    h.hover_at(field.center() + Vec2::new(30.0, 0.0));
+    h.run();
+    h.drop_at(field.center() + Vec2::new(30.0, 0.0));
+    h.run();
+    let sent = h.state().sent();
+    assert!(!sent.is_empty());
+    for command in sent {
+        assert!(
+            matches!(command, Command::SetAutomationHold { secs } if secs > 30 && secs <= 600),
+            "{command:?}"
+        );
+    }
+}

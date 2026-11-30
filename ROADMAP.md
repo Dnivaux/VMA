@@ -414,4 +414,5 @@ vrais appareils avec la partenaire).
 | Étape | Contenu | Statut |
 |---|---|---|
 | 7C.1 | Q9–Q10 (tranchées, spec § 7) ; [ADR 0020](docs/adr/0020-automates.md) accepté (automate = client de l'API native par un WebSocket `/automate`, origine `Automate` au journal, garde-fou dans `State`, vignettes en mémoire partagée à la demande, niveaux audio, `vma-auto`) ; questions A–C : les recommandations (gestes de commutation seulement, `vma-auto` lancé par l'utilisateur, bouton coupé au démarrage) | ✅ |
-| 7C.2–5 | Origine et garde-fou (G9), vignettes partagées, niveaux, `vma-auto` (G10), soak (G11), **revue** | — |
+| 7C.2 | Origine `Automate` au journal (avec le nom), garde-fou dans `State` (bouton coupé au démarrage, reprise en main après un geste de commutation, rejouable), durée dans le projet ([`commands.md`](docs/specs/commands.md) § 7C) ✅ ; WebSocket `/automate` ([`api-native.md`](docs/specs/api-native.md)), départ signalé quelle que soit la fin de la connexion ✅ ; bouton « Automate », compte à rebours, Réglages ✅ (G9) | ✅ |
+| 7C.3–5 | Vignettes partagées, niveaux, `vma-auto` (G10), soak (G11), **revue** | — |
