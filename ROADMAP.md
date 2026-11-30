@@ -354,7 +354,7 @@ Spec et plan **validés le 2026-11-11** : [`phase-6.md`](docs/specs/phase-6.md) 
 | `io-gst` `outputs::tests::a_delayed_input_is_back_in_sync` instable en local | Vu le 2026-11-13 : 1 échec sur 6 passages, avec et sans les changements de l'étape 8 (antérieur). **Non reproduit** ensuite : 16 passages sur 16 réussis, le test lancé seul ; l'échec venait sans doute de la charge des autres tests (c'est un test de temps réel, relancé jusqu'à 2 fois en CI). « `repeated` 379 sur 380 » n'était pas un indice : une source 25p dans un maître 50p montre chaque image deux fois. Cause de l'échec isolé non trouvée |
 | ~~`cargo test -p vma-io-gst --lib record` se bloque~~ **expliqué et levé le 2026-11-13** | Vu le 2026-11-12 (20 h à 100 % d'un cœur), antérieur à la Phase 6, propre à `cargo test`, qui fait tourner les tests d'un binaire dans **un seul processus**. Piles relevées au débogueur : un test crée son moteur (Vulkan : le pilote NVIDIA s'initialise sous son verrou, puis demande celui du chargeur dynamique) pendant qu'un autre charge pour la première fois le plugin NVENC (`dlopen` tient le verrou du chargeur et lance l'initialisation du même pilote, qui attend en boucle le verrou du pilote) : **interblocage dans le pilote, pas dans VMA**, et tous les autres threads attendent derrière le chargeur. Les tests font maintenant ces deux initialisations une fois, l'une après l'autre, avant de continuer (`pipeline::tests::init` ; rien à faire sous nextest, un processus par test) : les 14 tests « record » finissent en 10 s dans un processus (3 passages), 14 / 14 en séquentiel (`--test-threads=1`). En parallèle dans un même processus, `sync_test_recording_has_its_beeps_on_its_flashes` perd des images sous la charge des 13 autres : c'est un test de temps réel, fait pour tourner seul (groupe nextest). **L'application n'est pas exposée** : elle crée son device GPU avant de démarrer `vma-io`, qui seul charge des plugins (ordre noté dans `app/src/main.rs`). Les tests d'intégration d'`io-gst` ne se bloquaient pas (`--test runtime`, 3 passages). nextest reste l'outil du projet et de la CI |
 
-## Phase 7 — Caméras PTZ, invités à distance, automatisation · *spec validée (2026-11-19), 7A : arrêt pour revue ; 7B en cours*
+## Phase 7 — Caméras PTZ, invités à distance, automatisation · *spec validée (2026-11-19), 7A et 7B : arrêt pour revue ; 7C : ADR proposé*
 Demandée par le mainteneur le 2026-11-19 (hors MVP au BRIEF). Spec et plan :
 [`phase-7.md`](docs/specs/phase-7.md) : trois sous-phases revues séparément, **7A PTZ par
 VISCA over IP → 7B invités WebRTC par WHIP / WHEP → 7C automatisation par plugins**,
@@ -406,3 +406,12 @@ vraie caméra et le module Companion restent pour la fin).
 | `vma-io-html::host::tests::a_crashed_page_is_lost_then_reloaded_with_a_new_feed` (CI Windows) | Instable, pas désactivé : rouge le 2026-11-28 (rechargement daté trop tôt, corrigé dans `2ac82ec`) puis le 2026-11-29 ([46277498292](https://github.com/Dnivaux/VMA/actions/runs/46277498292), `d749149`, qui ne touche pas `io-html`) : l'input a été perdu d'abord pour une autre raison que le crash, non dite alors ; vert à la relance. Le test dit désormais les raisons ; piste à vérifier s'il revient : la surveillance du faux `vma-html` (300 ms en test) sur un runner chargé |
 | Sonde CEF du job `html` sous Windows | Une fois en 25 runs (même run, 2026-11-29) : « page non chargée ou jamais peinte » ; vert à la relance |
 | G6 et G7 sous Windows (`a_guest_is_in_sync_to_a_frame`, `a_guest_receives_the_program_and_its_mix_minus`, `a_guest_without_h264_receives_vp8`) | Ignorés sous Windows seulement : le runner (WARP, 2 cœurs) ne tient pas les encodeurs et les pipelines WebRTC en temps réel, comme pour C9 |
+
+### 7C — Automatisation
+Commencée le 2026-11-30 (« on continue »), sans attendre les revues de 7A et 7B (checklists sur
+vrais appareils avec la partenaire).
+
+| Étape | Contenu | Statut |
+|---|---|---|
+| 7C.1 | Q9–Q10 (tranchées, spec § 7) ; [ADR 0020](docs/adr/0020-automates.md) **proposé** (automate = client de l'API native par un WebSocket `/automate`, origine `Automate` au journal, garde-fou dans `State`, vignettes en mémoire partagée à la demande, niveaux audio, `vma-auto`) ; questions A–C au mainteneur | ⏸ validation |
+| 7C.2–5 | Origine et garde-fou (G9), vignettes partagées, niveaux, `vma-auto` (G10), soak (G11), **revue** | — |
