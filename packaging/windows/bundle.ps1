@@ -5,8 +5,10 @@
 #   pwsh packaging/windows/bundle.ps1 -Out dist\VMA
 #
 # Layout (GStreamer's own, so that it finds its plugins relative to its DLLs):
-#   Ouvrir VMA.cmd, Test Windows - 40 min.cmd, LISEZMOI.txt
-#   bin\       vma.exe, launch.ps1, the DLLs vma.exe and the plugins import, build.txt
+#   Ouvrir VMA.cmd, Test Windows - 40 min.cmd, Realisateur au son.cmd,
+#   LISEZMOI.txt
+#   bin\       vma.exe, vma-auto.exe, launch.ps1, the DLLs vma.exe and the plugins import,
+#              build.txt
 #   lib\gstreamer-1.0\        plugins whose licence is not GPL and that load
 #   libexec\gstreamer-1.0\    gst-plugin-scanner.exe
 #   Licences\, Observation\ (the partner's checklist and the picture of VMA)
@@ -22,6 +24,9 @@ if (-not $gst) { throw 'GSTREAMER_1_0_ROOT_MSVC_X86_64 is not set' }
 $gst = $gst.TrimEnd('\')
 $vma = Join-Path $repo 'target\release\vma.exe'
 if (-not (Test-Path $vma)) { throw "$vma not found: cargo build --release -p vma first" }
+# The sound director (ADR 0020), started by the user beside VMA; pure Rust, no DLL of its own.
+$auto = Join-Path $repo 'target\release\vma-auto.exe'
+if (-not (Test-Path $auto)) { throw "$auto not found: cargo build --release -p vma-auto first" }
 $inspect = Join-Path $gst 'bin\gst-inspect-1.0.exe'
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -64,6 +69,7 @@ foreach ($file in Get-ChildItem (Join-Path $gst 'lib\gstreamer-1.0') -Filter '*.
 }
 Copy-Item (Join-Path $gst 'libexec\gstreamer-1.0\gst-plugin-scanner.exe') $libexec
 Copy-Item $vma $bin
+Copy-Item $auto $bin
 
 # --- DLLs: the closure of the imports of vma.exe, the scanner and the plugins, from
 # GStreamer's bin; the Visual C++ runtime from System32 (redistributable); the rest is Windows.
@@ -102,7 +108,8 @@ function Copy-WithBom([string]$From, [string]$To) {
 }
 Copy-WithBom (Join-Path $here 'launch.ps1') (Join-Path $bin 'launch.ps1')
 Copy-WithBom (Join-Path $here 'LISEZMOI.txt') (Join-Path $Out 'LISEZMOI.txt')
-Copy-Item (Join-Path $here 'Ouvrir VMA.cmd'), (Join-Path $here 'Test Windows - 40 min.cmd') $Out
+Copy-Item (Join-Path $here 'Ouvrir VMA.cmd'), (Join-Path $here 'Test Windows - 40 min.cmd'),
+    (Join-Path $here 'Realisateur au son.cmd') $Out
 Copy-Item (Join-Path $repo 'docs\manual-tests\observation-reference-interface.md') (Split-Path $observation)
 Copy-Item (Join-Path $repo 'docs\manual-tests\images\vma-interface-2026-11-11.png') $observation
 Copy-Item (Join-Path $repo 'LICENSE-MIT') (Join-Path $licences 'VMA-MIT.txt')

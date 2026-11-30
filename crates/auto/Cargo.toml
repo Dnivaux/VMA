@@ -1,0 +1,28 @@
+[package]
+name = "vma-auto"
+description = "The sound director (Phase 7C, ADR 0020): an automate that puts on air the camera of the microphone that speaks, through VMA's native API only."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "vma-auto"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tungstenite.workspace = true
+
+[dev-dependencies]
+vma-api.workspace = true
+vma-core.workspace = true
+vma-engine.workspace = true
+
+[lints]
+workspace = true

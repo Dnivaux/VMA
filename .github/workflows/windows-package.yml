@@ -18,8 +18,8 @@ jobs:
         uses: ./.github/actions/gstreamer-windows
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Build vma.exe
-        run: cargo build --release --locked -p vma
+      - name: Build vma.exe and vma-auto.exe
+        run: cargo build --release --locked -p vma -p vma-auto
       - name: Assemble the package
         shell: pwsh
         run: pwsh packaging/windows/bundle.ps1 -Out dist\VMA

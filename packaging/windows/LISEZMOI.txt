@@ -49,6 +49,17 @@ veille. À la fin, le dossier « Rapports » apparaît, sélectionné : clic dro
 Compresser (ou Envoyer vers > Dossier compressé), et m'envoyer le fichier .zip obtenu.
 
 
+Le réalisateur au son : « Realisateur au son »
+----------------------------------------------
+Un automate qui met à l'antenne la caméra de la personne qui parle (podcast). Il se lance à
+côté de VMA, VMA ouvert. Le premier double-clic écrit l'exemple « vma-auto.json » dans ce
+dossier : l'ouvrir avec le Bloc-notes et y mettre les noms des micros et des caméras tels
+qu'ils sont dans VMA, et la caméra large ; puis double-cliquer de nouveau.
+Dans VMA, le bouton « Automate » (en haut à droite) l'autorise ou non à commuter ; il est
+coupé à chaque démarrage. Dès que vous commutez vous-même, l'automate attend 30 s (réglable
+dans Réglages > Automates). Pour l'arrêter : fermer sa fenêtre noire.
+
+
 En cas de problème
 ------------------
 M'envoyer le dossier « Rapports » (les journaux de VMA y sont), avec une phrase sur ce qui

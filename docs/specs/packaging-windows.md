@@ -33,7 +33,8 @@ l'artefact **VMA-windows** du run (un zip, gardé 30 jours) est ce qu'on envoie.
 |---|---|
 | `Ouvrir VMA.cmd` | VMA avec 4 mires en inputs ; journal des commandes et sortie de VMA dans `Rapports\` |
 | `Test Windows - 40 min.cmd` | A1 (30 min, 1080p50, 4 sources, sans toucher), puis A13 (10 min, `--hostile`, actions à la souris décrites à l'écran) ; un rapport chacun, aux noms de `tests/soak/reports/` ; trois questions sur les actions faites, ajoutées au rapport A13 ; `machine-*.txt` (Windows, CPU, GPU et pilote, écran, secteur ou batterie, mode d'alimentation) ; pas de mise en veille pendant le test |
-| `LISEZMOI.txt` | débloquer le zip, extraire, SmartScreen, les deux usages, quoi renvoyer |
+| `Realisateur au son.cmd` | `bin\vma-auto.exe` (ADR 0020, construit avec `vma.exe`, sans DLL) avec `vma-auto.json` à côté du lanceur : au premier lancement, un exemple y est écrit (code 2), la fenêtre attend une touche |
+| `LISEZMOI.txt` | débloquer le zip, extraire, SmartScreen, les trois usages, quoi renvoyer |
 
 Le lanceur (`bin\launch.ps1`) ne prend que le GStreamer du paquet : ses plugins, son scanner
 et un registre à part (`%LOCALAPPDATA%\VMA`), même si un GStreamer est installé.

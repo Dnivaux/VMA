@@ -5381,6 +5381,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "vma-auto"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "tungstenite 0.30.0",
+ "vma-api",
+ "vma-core",
+ "vma-engine",
+]
+
+[[package]]
 name = "vma-clock"
 version = "0.0.1"
 dependencies = [

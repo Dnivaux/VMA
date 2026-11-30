@@ -59,6 +59,9 @@ VMA_MEDIAMTX=…/mediamtx tests/soak/phase3-c14.sh         # C14 : 1 h, 6 source
 VMA_MEDIAMTX=…/mediamtx tests/soak/phase5-e13.sh         # E13 : 20 min, D11 + MultiView en plein écran + client de l'API compat (--api-load)
 cargo run --release -- --soak 1200 --inputs 2 --ptz-load --report …  # G11 : caméra PTZ simulée, inputs virtuels toutes les 10 s
 cargo run --release -- --soak 1200 --inputs 2 --guest-load --report … # G11 (7B) : 2 invités WHIP + retours WHEP par le serveur HTTPS (8443)
+# Réalisateur au son (7C, ADR 0020) : automate à part, client de /automate ; sans argument, lit
+# (ou écrit en exemple) vma-auto.json à côté du binaire. VMA_G10_TRACE=a-b : trace du test G10.
+cargo run --release -p vma-auto -- vma-auto.json
 # GPU perdu : noir sur les sorties pendant N s (défaut 10), puis finalisation et sortie en erreur :
 cargo run --release -- --record /tmp/vma-rec --gpu-loss-grace 5
 
@@ -91,6 +94,7 @@ Variables wgpu utiles : `WGPU_BACKEND=vulkan|dx12` ; `WGPU_ADAPTER_NAME=Intel` (
 | `crates/project` | Fichier projet (ADR 0013) : `ProjectSnapshot` de `vma-engine` en JSON versionné (`.vma`), chemins des médias relatifs et absolus, clés de stream à part (`secrets.json`), écriture atomique, autosauvegarde (thread `vma-project`, 5 fichiers tournants). |
 | `crates/api` | API de contrôle (ADR 0012) sur un runtime tokio à part : native (`api-native.md` : `POST /commands`, `GET /state`, `/tally`, WebSocket `/events`, 127.0.0.1:8090) ; compat HTTP / TCP ; serveur des invités `guests` (HTTPS, WHIP, port 8443, ADR 0019, `guests.md`). Tests contre `vma_engine::headless` (moteur sans rendu). |
 | `crates/replay` | Replay (Phase 6, ADR 0015–0016), sans GStreamer : `segments` (enregistrement par input sur disque, images et son : segments de 2 s + index horodaté sur l'horloge partagée, lisible pendant l'écriture, effacement des plus anciens), `player` (`Playhead` : image montrée à chaque tick, en images de la caméra, vitesse, arrière, pas à pas, angle). L'enregistreur (`io-gst::record`) et le lecteur (`io-gst::replay_player`) sont dans `io-gst` ; l'état et les commandes dans `engine::replay`. |
+| `crates/auto` | `vma-auto`, le réalisateur au son (Phase 7C, ADR 0020) : automate hors processus qui n'utilise que l'API native (`/automate`) ; `director` (fonction pure niveaux → plan : plancher de bruit, diaphonie, attaque / maintien, plans min / max, vue large ; G10), `config` (JSON : micros, caméras, vue large, transition), `client` (`Brain` testable sans réseau, `run` qui se reconnecte). |
 | `crates/ptz` | Caméras PTZ (Phase 7A, ADR 0018), sans GStreamer : codage VISCA (tampons fixes), en-tête VISCA over IP, `PtzClient` (un thread `vma-ptz-*` par caméra : UDP 52381 ou TCP brut, accusé attendu, renvoi après remise à zéro, sondes, joignable ou non), `sim::SimCamera` (caméra simulée pour les tests). |
 | `docs/adr/` | Décisions d'architecture (une par fichier, à faire valider). 0001 archi (acceptée avec amendements), 0002 décisions produit. |
 | `docs/specs/` | Une spec par module, avec critères d'acceptation. |
