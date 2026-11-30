@@ -1,6 +1,7 @@
 # ADR 0020 — Automates (plugins hors processus)
 
-- **Statut** : **proposé** le 2026-11-30, à valider (questions A–C en fin de document)
+- **Statut** : **accepté** le 2026-11-30 (le mainteneur a retenu les trois recommandations des
+  questions A–C)
 - **Date** : 2026-11-30
 - **Contexte** : [`phase-7.md`](../specs/phase-7.md) (7C, décisions Q9–Q10, critères G9–G11) ;
   ADR 0003 (état, commandes, `vma-control`), ADR 0007 (audio, vumètres), ADR 0009 (mémoire
@@ -110,7 +111,7 @@ garde-fou), voir les images, entendre les niveaux.
 - Hors 7C : VMA qui lance et surveille lui-même les automates (question B), images par le
   réseau, détection d'actions de jeu par apprentissage.
 
-## Questions au mainteneur (recommandation en premier)
+## Questions au mainteneur (tranchées le 2026-11-30 : la recommandation, chaque fois)
 - **A — Quels gestes de l'opérateur coupent l'automate pour 30 s ?** **Recommandé** : les
   gestes de commutation, depuis l'UI ou l'API compat (Companion = les mains de l'opératrice)
   : Preview, Cut, transitions, T-Bar, overlays, FTB, lancement d'un replay. Pas les faders

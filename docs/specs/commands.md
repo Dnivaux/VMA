@@ -337,6 +337,31 @@ apportées en codant (à relire) :
 - Tests : `ptz::tests` (9), et de bout en bout `io-gst` `tests/ptz.rs`
   (`a_ptz_camera_through_the_engine`).
 
+## Phase 7C — Automates (ADR 0020, 2026-11-30)
+- **Source** `Source::Automate(AutomateId)` : la commande d'un automate connecté à l'API
+  native. Au journal : `"source":{"automate":3}`, et `"by":"<nom>"` tant qu'il est connecté.
+- `AutomateJoined { id, name, since_ms }` / `AutomateLeft { id }` : envoyées par l'API à la
+  connexion et à la fermeture du canal d'un automate (`State::automation.automates`, 16 au
+  plus, nom de 1 à 64 caractères). Refus : `AutomateTaken`, `TooManyAutomates`,
+  `InvalidAutomateName`, `UnknownAutomate`.
+- `SetAutomation { enabled }` : le bouton « Automate », coupé à chaque démarrage, jamais dans
+  le projet ; le couper finit aussi la reprise en main. `SetAutomationHold { secs }` (1 à
+  600, 30 par défaut, gardé dans le projet : `automation_hold_secs`). Refus :
+  `HoldOutOfRange`.
+- **Garde-fou** (`State::apply_from`, fonction de l'état seul, donc rejouable) : la commande
+  d'un automate est refusée par `OperatorOnly` (les quatre commandes ci-dessus),
+  `UnknownAutomate`, `AutomationOff` (bouton coupé) ou `OperatorHolds` (reprise en main).
+- **Reprise en main** : un geste de commutation accepté de l'UI ou de l'API
+  (`automation::is_switching` : Preview, Cut, transitions, T-Bar, Quick Play, FTB, overlays,
+  lancement d'un replay ; pas les faders ni les réglages), bouton allumé, fait journaliser à
+  `vma-control` `Event::AutomationHeld { until_ms }` (heure murale + durée) juste après la
+  commande ; `Event::AutomationReleased` quand l'heure est passée (vue à chaque tour de la
+  boucle, 5 ms). L'heure murale ne sert qu'à décider *quand* ; le refus ne dépend que de
+  l'état.
+- Tests : `control::tests::an_automate_is_refused_while_automate_is_off_and_journaled_by_name`,
+  `a_switching_gesture_holds_the_automates_for_the_set_time` (avec rejeu du journal),
+  `the_hold_is_kept_in_the_project_not_the_button`.
+
 ## Critères d'acceptation
 | Critère | Test |
 |---|---|

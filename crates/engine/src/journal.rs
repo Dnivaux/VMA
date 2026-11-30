@@ -40,6 +40,7 @@ pub enum Origin {
     Script,
     /// A state event reported by the render thread.
     Render,
+    Automate(crate::automation::AutomateId),
 }
 
 impl From<Source> for Origin {
@@ -48,6 +49,20 @@ impl From<Source> for Origin {
             Source::Ui => Self::Ui,
             Source::Api => Self::Api,
             Source::Script => Self::Script,
+            Source::Automate(id) => Self::Automate(id),
+        }
+    }
+}
+
+impl Origin {
+    /// The command source of a command line (`None`: an event's origin).
+    pub fn source(self) -> Option<Source> {
+        match self {
+            Self::Ui => Some(Source::Ui),
+            Self::Api => Some(Source::Api),
+            Self::Script => Some(Source::Script),
+            Self::Automate(id) => Some(Source::Automate(id)),
+            Self::Render => None,
         }
     }
 }
@@ -76,6 +91,9 @@ pub struct JournalLine {
     /// Last tick processed by the render thread when the line was written.
     pub frame: u64,
     pub source: Origin,
+    /// The automate's name, for a command of an automate (to read a show back).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<CommandId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -268,7 +286,8 @@ pub fn replay(initial: State, journal: &str) -> Result<State, ReplayError> {
             serde_json::from_str(text).map_err(|source| ReplayError::Parse { line, source })?;
         let diverged = |detail: String| ReplayError::Diverged { line, detail };
         if let Some(command) = &entry.command {
-            let result = state.apply(command).map(|_| ());
+            let source = entry.source.source().unwrap_or(Source::Script);
+            let result = state.apply_from(source, command).map(|_| ());
             let outcome = Outcome::from(&result);
             if entry.result.as_ref() != Some(&outcome) {
                 return Err(diverged(format!(
@@ -309,6 +328,7 @@ mod tests {
     #[test]
     fn line_shape_matches_the_spec() {
         let line = JournalLine {
+            by: None,
             utc: "2026-10-27T14:03:12.481Z".into(),
             frame: 5321,
             source: Origin::Ui,
@@ -331,6 +351,7 @@ mod tests {
         let stats = Arc::new(JournalStats::default());
         let (sender, thread) = spawn_writer(dir.clone(), Arc::clone(&stats)).unwrap();
         let mut line = JournalLine {
+            by: None,
             utc: "2026-10-27T23:59:59.999Z".into(),
             frame: 1,
             source: Origin::Script,

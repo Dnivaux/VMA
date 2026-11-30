@@ -160,7 +160,9 @@ pub fn headless(state: State) -> std::io::Result<(CommandSender, StateReader)> {
             for mut envelope in rx {
                 stamp_mark(&mut envelope.command, &clock);
                 let before = state.version;
-                let result = state.apply(&envelope.command).map(|_| ());
+                let result = state
+                    .apply_from(envelope.source, &envelope.command)
+                    .map(|_| ());
                 if state.version != before {
                     publisher.publish(state.clone());
                 }
@@ -391,6 +393,38 @@ pub(crate) struct Controller {
     grace_over: bool,
     /// The pipelines' time: a replay mark is stamped with it (Phase 6).
     stream_clock: vma_clock::StreamClock,
+    /// When the operator's hold on the automates ends (ADR 0020).
+    wall: WallClock,
+}
+
+/// UTC wall clock in milliseconds since 1970 (the operator's hold; never used for timing
+/// pictures or sound).
+#[derive(Clone)]
+pub(crate) struct WallClock(Arc<dyn Fn() -> u64 + Send + Sync>);
+
+impl WallClock {
+    pub(crate) fn system() -> Self {
+        Self(Arc::new(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        }))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new(f: impl Fn() -> u64 + Send + Sync + 'static) -> Self {
+        Self(Arc::new(f))
+    }
+
+    pub(crate) fn now_ms(&self) -> u64 {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for WallClock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WallClock")
+    }
 }
 
 impl Controller {
@@ -428,6 +462,7 @@ impl Controller {
                 device_lost_since: None,
                 grace_over: false,
                 stream_clock: vma_clock::StreamClock::new(Instant::now(), 0),
+                wall: WallClock::system(),
             },
             reader,
         )
@@ -436,7 +471,16 @@ impl Controller {
     pub(crate) fn handle(&mut self, mut envelope: Envelope) {
         stamp_mark(&mut envelope.command, &self.stream_clock);
         let before = self.state.version;
-        let result = self.state.apply(&envelope.command);
+        let by = match envelope.source {
+            Source::Automate(id) => self.state.automation.automate(id).map(|a| a.name.clone()),
+            _ => None,
+        };
+        let result = self.state.apply_from(envelope.source, &envelope.command);
+        // A switching gesture of the operator holds the automates off (ADR 0020 § 4).
+        let hold = result.is_ok()
+            && envelope.source.is_operator()
+            && crate::automation::is_switching(&envelope.command)
+            && self.state.automation.enabled;
         match &result {
             Ok(io) => {
                 self.stats.accepted.fetch_add(1, Ordering::Relaxed);
@@ -465,12 +509,33 @@ impl Controller {
             utc: String::new(),
             frame: self.feedback.last_frame(),
             source: envelope.source.into(),
+            by,
             id: Some(envelope.id),
             command: Some(envelope.command),
             event: None,
             result: Some(outcome),
             version: self.state.version,
         });
+        if hold {
+            let hold_ms = u64::from(self.state.automation.hold_secs) * 1000;
+            self.event(Event::AutomationHeld {
+                until_ms: self.wall.now_ms().saturating_add(hold_ms),
+            });
+        }
+    }
+
+    /// Ends the operator's hold once its time has come (ADR 0020 § 4).
+    pub(crate) fn poll_automation(&mut self) {
+        if let Some(until) = self.state.automation.held_until_ms
+            && self.wall.now_ms() >= until
+        {
+            self.event(Event::AutomationReleased);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_wall_clock(&mut self, wall: WallClock) {
+        self.wall = wall;
     }
 
     /// Where accepted commands send their [`IoRequest`]s (none: they are only logged).
@@ -705,6 +770,7 @@ impl Controller {
             utc: String::new(),
             frame: self.feedback.last_frame(),
             source: Origin::Render,
+            by: None,
             id: None,
             command: None,
             event: Some(event),
@@ -808,6 +874,7 @@ pub(crate) fn spawn(
                 }
                 controller.flush_sources();
                 controller.poll_feedback();
+                controller.poll_automation();
             }
             tracing::info!("control thread stopped");
         })
@@ -902,6 +969,209 @@ mod tests {
                 .map(|e| e.line + "\n")
                 .collect::<String>()
         }
+    }
+
+    impl Rig {
+        fn send_from(&mut self, source: Source, command: Command) -> Result<(), String> {
+            let id = CommandId(self.next_id);
+            self.next_id += 1;
+            let (tx, rx) = crossbeam_channel::bounded(1);
+            self.controller.handle(Envelope {
+                id,
+                source,
+                command,
+                reply: Some(Box::new(move |_, outcome: &Outcome| {
+                    let _ = tx.send(outcome.clone());
+                })),
+            });
+            match rx.try_recv().unwrap() {
+                Outcome::Ok => Ok(()),
+                Outcome::Rejected(reason) => Err(reason),
+            }
+        }
+
+        /// A wall clock the test moves (ms since 1970).
+        fn wall(&mut self, start_ms: u64) -> Arc<AtomicU64> {
+            let now = Arc::new(AtomicU64::new(start_ms));
+            let read = Arc::clone(&now);
+            self.controller
+                .set_wall_clock(WallClock::new(move || read.load(Ordering::Relaxed)));
+            now
+        }
+    }
+
+    #[test]
+    fn an_automate_is_refused_while_automate_is_off_and_journaled_by_name() {
+        // G9: origin journaled; the guard refuses, the journal replays the refusals.
+        use crate::automation::AutomateId;
+        let mut rig = Rig::new(FrameRate::FPS_50);
+        let _ = rig.wall(1_000_000);
+        let a = rig.color();
+        let b = rig.color();
+        let bot = Source::Automate(AutomateId(1));
+        assert_eq!(
+            rig.send_from(bot, Command::CutDirect { input: b }),
+            Err("unknown automate 1".into())
+        );
+        rig.send_from(
+            Source::Api,
+            Command::AutomateJoined {
+                id: AutomateId(1),
+                name: " Réalisateur au son ".into(),
+                since_ms: 1_000_000,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            rig.reader.load().automation.automates[0].name,
+            "Réalisateur au son"
+        );
+        assert_eq!(
+            rig.send_from(bot, Command::CutDirect { input: b }),
+            Err("the automates are off (« Automate »)".into()),
+            "off at start"
+        );
+        // An automate never touches the guard.
+        assert_eq!(
+            rig.send_from(bot, Command::SetAutomation { enabled: true }),
+            Err("only the operator may do this".into())
+        );
+        rig.send(Command::SetAutomation { enabled: true });
+        rig.send_from(bot, Command::CutDirect { input: b }).unwrap();
+        assert_eq!(rig.reader.load().program, Some(b));
+        rig.send_from(bot, Command::CutDirect { input: a }).unwrap();
+        rig.send_from(Source::Api, Command::AutomateLeft { id: AutomateId(1) })
+            .unwrap();
+        assert_eq!(
+            rig.send_from(bot, Command::CutDirect { input: b }),
+            Err("unknown automate 1".into()),
+            "gone with its connection"
+        );
+
+        let text = rig.journal_text();
+        let by_bot: Vec<_> = text
+            .lines()
+            .filter(|l| l.contains(r#""source":{"automate":1}"#))
+            .collect();
+        assert_eq!(by_bot.len(), 6, "{text}");
+        assert_eq!(
+            by_bot
+                .iter()
+                .filter(|l| l.contains(r#""by":"Réalisateur au son""#))
+                .count(),
+            4,
+            "named while connected: {text}"
+        );
+        let fresh = State::new(Format {
+            rate: FrameRate::FPS_50,
+            resolution: Resolution::HD_1080,
+        });
+        assert_eq!(replay(fresh, &text).unwrap(), *rig.reader.load());
+    }
+
+    #[test]
+    fn a_switching_gesture_holds_the_automates_for_the_set_time() {
+        // G9: the operator keeps the controls; faders do not count (ADR 0020, question A).
+        use crate::automation::AutomateId;
+        let mut rig = Rig::new(FrameRate::FPS_50);
+        let now = rig.wall(5_000_000);
+        let a = rig.color();
+        let b = rig.color();
+        let bot = Source::Automate(AutomateId(7));
+        rig.send_from(
+            Source::Api,
+            Command::AutomateJoined {
+                id: AutomateId(7),
+                name: "bot".into(),
+                since_ms: 0,
+            },
+        )
+        .unwrap();
+        // A gesture while « Automate » is off holds nothing.
+        rig.send(Command::Cut);
+        assert_eq!(rig.reader.load().automation.held_until_ms, None);
+        rig.send(Command::SetAutomation { enabled: true });
+        rig.send(Command::SetAutomationHold { secs: 10 });
+        assert!(
+            rig.send_from(Source::Ui, Command::SetAutomationHold { secs: 0 })
+                .is_err()
+        );
+
+        // Faders and settings: no hold.
+        rig.send(Command::SetBusMute {
+            bus: vma_core::AudioBus::Master,
+            mute: true,
+        });
+        rig.send(Command::SetFadeToBlackDuration { ms: 500 });
+        rig.send_from(bot, Command::CutDirect { input: a }).unwrap();
+
+        // The Companion module's Preview (compat API) holds for 10 s.
+        rig.send_from(Source::Api, Command::SetPreview { input: b })
+            .unwrap();
+        assert_eq!(rig.reader.load().automation.held_until_ms, Some(5_010_000));
+        assert_eq!(rig.reader.load().automation.hold_left_secs(5_000_001), 10);
+        assert_eq!(
+            rig.send_from(bot, Command::CutDirect { input: b }),
+            Err("the operator holds the controls".into())
+        );
+        now.store(5_009_999, Ordering::Relaxed);
+        rig.controller.poll_automation();
+        assert!(rig.send_from(bot, Command::Cut).is_err(), "not yet");
+        // A new gesture starts the hold again.
+        rig.send(Command::Cut);
+        assert_eq!(rig.reader.load().automation.held_until_ms, Some(5_019_999));
+        now.store(5_019_999, Ordering::Relaxed);
+        rig.controller.poll_automation();
+        assert_eq!(rig.reader.load().automation.held_until_ms, None);
+        rig.send_from(bot, Command::CutDirect { input: b }).unwrap();
+
+        // Switching « Automate » off ends a hold.
+        rig.send(Command::Cut);
+        assert!(rig.reader.load().automation.held_until_ms.is_some());
+        rig.send(Command::SetAutomation { enabled: false });
+        assert_eq!(rig.reader.load().automation.held_until_ms, None);
+
+        let text = rig.journal_text();
+        assert_eq!(text.matches("AutomationHeld").count(), 3, "{text}");
+        assert_eq!(text.matches("AutomationReleased").count(), 1, "{text}");
+        let fresh = State::new(Format {
+            rate: FrameRate::FPS_50,
+            resolution: Resolution::HD_1080,
+        });
+        assert_eq!(replay(fresh, &text).unwrap(), *rig.reader.load());
+    }
+
+    #[test]
+    fn the_hold_is_kept_in_the_project_not_the_button() {
+        let mut state = State::new(Format {
+            rate: FrameRate::FPS_50,
+            resolution: Resolution::HD_1080,
+        });
+        state
+            .apply(&Command::SetAutomation { enabled: true })
+            .unwrap();
+        state
+            .apply(&Command::SetAutomationHold { secs: 45 })
+            .unwrap();
+        let project = state.project();
+        assert_eq!(project.automation_hold_secs, 45);
+        let mut other = State::new(state.format);
+        other
+            .apply(&Command::LoadProject {
+                project: Box::new(project),
+            })
+            .unwrap();
+        assert_eq!(other.automation.hold_secs, 45);
+        assert!(!other.automation.enabled);
+        // An older project has none: the default.
+        let json = serde_json::to_string(&state.project()).unwrap();
+        let old = json.replace(r#","automation_hold_secs":45"#, "");
+        assert_ne!(old, json);
+        let back: crate::project::ProjectSnapshot = serde_json::from_str(&old).unwrap();
+        assert_eq!(
+            back.automation_hold_secs,
+            crate::automation::DEFAULT_HOLD_SECS
+        );
     }
 
     #[test]

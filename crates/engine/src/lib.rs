@@ -10,6 +10,7 @@
 
 mod audio;
 mod audio_plan;
+mod automation;
 mod command;
 mod control;
 mod feed;
@@ -37,6 +38,10 @@ pub use audio::{
     AudioMeters, AudioStats, AudioStatsSnapshot, InputAudioSnapshot, Level, MIX_DELAY_TICKS,
 };
 pub use audio_plan::AudioPlan;
+pub use automation::{
+    AutomateId, AutomateState, AutomationState, DEFAULT_HOLD_SECS, MAX_AUTOMATE_NAME_CHARS,
+    MAX_AUTOMATES, MAX_HOLD_SECS, MIN_HOLD_SECS, is_switching,
+};
 pub use command::{
     AutoPlay, Command, CommandId, Db, DeviceId, Effect, HtmlUrl, InputKey, InputSpec, InvalidKey,
     MAX_AUDIO_DELAY_MS, MAX_HTML_TEXT, MAX_TRANSITION_MS, MULTIVIEW_INPUTS, MixDomain,

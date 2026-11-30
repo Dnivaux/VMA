@@ -16,7 +16,7 @@ use crate::audio_plan::{AudioPlan, PlanInput};
 use crate::command::MultiviewSettings;
 use crate::command::{
     AutoPlay, Command, Db, DeviceId, Effect, InputKey, InputSpec, MAX_AUDIO_DELAY_MS,
-    MAX_HTML_TEXT, MAX_TRANSITION_MS, MixDomain, StingerSlot, TRANSITION_BUTTONS,
+    MAX_HTML_TEXT, MAX_TRANSITION_MS, MixDomain, Source, StingerSlot, TRANSITION_BUTTONS,
     TransitionSetting,
 };
 use crate::output_spec::{
@@ -419,6 +419,25 @@ pub enum Rejection {
     StingerInUse(StingerSlot),
     #[error("an overlay enters and leaves by Cut or Fade only")]
     OverlayEffect,
+    #[error("the automates are off (« Automate »)")]
+    AutomationOff,
+    #[error("the operator holds the controls")]
+    OperatorHolds,
+    #[error("only the operator may do this")]
+    OperatorOnly,
+    #[error("unknown {0}")]
+    UnknownAutomate(crate::automation::AutomateId),
+    #[error("{0} is already connected")]
+    AutomateTaken(crate::automation::AutomateId),
+    #[error("too many automates (maximum {})", crate::automation::MAX_AUTOMATES)]
+    TooManyAutomates,
+    #[error(
+        "an automate's name must have 1 to {} characters",
+        crate::automation::MAX_AUTOMATE_NAME_CHARS
+    )]
+    InvalidAutomateName,
+    #[error("hold of {0} s is out of range (1–600 s)")]
+    HoldOutOfRange(u32),
     #[error("the data for the page is not valid JSON: {0}")]
     InvalidJson(String),
     #[error("another input already has the key {0}")]
@@ -689,6 +708,11 @@ pub enum Event {
         file: PathBuf,
         reason: String,
     },
+    /// A switching gesture of the operator: the automates are off until `until_ms` (UTC
+    /// wall clock, ms since 1970; ADR 0020).
+    AutomationHeld { until_ms: u64 },
+    /// The operator's hold is over.
+    AutomationReleased,
 }
 
 /// A stinger slot: its file, cut point and preloading (Phase 4 step 8).
@@ -825,6 +849,9 @@ pub struct State {
     /// operator's confirmation (ADR 0018 § 7).
     #[serde(default)]
     pub ptz_held: Option<InputId>,
+    /// The « Automate » button, the operator's hold, the connected automates (ADR 0020).
+    #[serde(default)]
+    pub automation: crate::automation::AutomationState,
     next_input: u32,
     next_transition: u64,
     next_output: u32,
@@ -840,8 +867,12 @@ pub(crate) struct Change {
 
 impl Change {
     pub(crate) fn changed() -> Self {
+        Self::from(true)
+    }
+
+    pub(crate) fn from(changed: bool) -> Self {
         Self {
-            changed: true,
+            changed,
             io: Vec::new(),
         }
     }
@@ -897,6 +928,7 @@ impl State {
             key_seed: 0,
             replay: crate::replay::ReplayState::default(),
             ptz_held: None,
+            automation: crate::automation::AutomationState::default(),
             next_input: 1,
             next_transition: 1,
             next_output: Self::DEFAULT_RECORDING.0 + 1,
@@ -1092,6 +1124,31 @@ impl State {
 
     /// Applies one command. On success returns the requests for `io-gst`; on refusal the
     /// state is untouched.
+    /// As [`Self::apply`], through the automates' guard (ADR 0020): an automate's command is
+    /// refused while « Automate » is off or the operator holds the controls, and an automate
+    /// never touches the guard itself.
+    pub fn apply_from(
+        &mut self,
+        source: Source,
+        command: &Command,
+    ) -> Result<Vec<IoRequest>, Rejection> {
+        if let Source::Automate(id) = source {
+            if crate::automation::is_operator_only(command) {
+                return Err(Rejection::OperatorOnly);
+            }
+            if self.automation.automate(id).is_none() {
+                return Err(Rejection::UnknownAutomate(id));
+            }
+            if !self.automation.enabled {
+                return Err(Rejection::AutomationOff);
+            }
+            if self.automation.held_until_ms.is_some() {
+                return Err(Rejection::OperatorHolds);
+            }
+        }
+        self.apply(command)
+    }
+
     pub fn apply(&mut self, command: &Command) -> Result<Vec<IoRequest>, Rejection> {
         let preview = self.preview;
         let mut change = self.apply_inner(command)?;
@@ -1111,6 +1168,14 @@ impl State {
         let preview = self.preview;
         let changed = match event {
             Event::Ptz { input, event } => self.ptz_event(*input, event),
+            Event::AutomationHeld { until_ms } => {
+                // Only while « Automate » is on: a hold then means nothing.
+                self.automation.enabled && self.automation.held_until_ms != Some(*until_ms) && {
+                    self.automation.held_until_ms = Some(*until_ms);
+                    true
+                }
+            }
+            Event::AutomationReleased => self.automation.held_until_ms.take().is_some(),
             Event::StingerReady {
                 slot,
                 file,
@@ -1291,6 +1356,54 @@ impl State {
             }
             Command::Ptz { input, action } => self.ptz_action(*input, *action),
             Command::RemoveInput { input } => self.remove_input(*input),
+            Command::SetAutomation { enabled } => {
+                let a = &mut self.automation;
+                let changed = a.enabled != *enabled || (!enabled && a.held_until_ms.is_some());
+                a.enabled = *enabled;
+                if !enabled {
+                    a.held_until_ms = None;
+                }
+                Ok(Change::from(changed))
+            }
+            Command::SetAutomationHold { secs } => {
+                if !(crate::automation::MIN_HOLD_SECS..=crate::automation::MAX_HOLD_SECS)
+                    .contains(secs)
+                {
+                    return Err(Rejection::HoldOutOfRange(*secs));
+                }
+                let changed = self.automation.hold_secs != *secs;
+                self.automation.hold_secs = *secs;
+                Ok(Change::from(changed))
+            }
+            Command::AutomateJoined { id, name, since_ms } => {
+                let name = name.trim();
+                let chars = name.chars().count();
+                if chars == 0 || chars > crate::automation::MAX_AUTOMATE_NAME_CHARS {
+                    return Err(Rejection::InvalidAutomateName);
+                }
+                if self.automation.automate(*id).is_some() {
+                    return Err(Rejection::AutomateTaken(*id));
+                }
+                if self.automation.automates.len() >= crate::automation::MAX_AUTOMATES {
+                    return Err(Rejection::TooManyAutomates);
+                }
+                self.automation
+                    .automates
+                    .push(crate::automation::AutomateState {
+                        id: *id,
+                        name: name.to_owned(),
+                        since_ms: *since_ms,
+                    });
+                Ok(Change::changed())
+            }
+            Command::AutomateLeft { id } => {
+                let before = self.automation.automates.len();
+                self.automation.automates.retain(|a| a.id != *id);
+                if self.automation.automates.len() == before {
+                    return Err(Rejection::UnknownAutomate(*id));
+                }
+                Ok(Change::changed())
+            }
             Command::SetPreview { input } => {
                 self.require(*input)?;
                 self.require_idle()?;
@@ -2379,6 +2492,12 @@ impl State {
                 settings: project.multiview.clone(),
             },
             "MultiView".into(),
+        ));
+        settings.push((
+            Command::SetAutomationHold {
+                secs: project.automation_hold_secs,
+            },
+            "Automate".into(),
         ));
         let replay = &project.replay;
         let inputs = |at: &[usize]| {

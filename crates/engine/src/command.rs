@@ -373,6 +373,26 @@ pub enum Command {
     LoadProject {
         project: Box<crate::project::ProjectSnapshot>,
     },
+    /// The « Automate » button (ADR 0020): off, every automate's command is refused; switching
+    /// off ends the operator's hold too. Operator only.
+    SetAutomation {
+        enabled: bool,
+    },
+    /// How long an operator's switching gesture keeps the automates off, in seconds
+    /// (`MIN_HOLD_SECS`–`MAX_HOLD_SECS`). Operator only.
+    SetAutomationHold {
+        secs: u32,
+    },
+    /// The API reports a new automate's connection (`since_ms`: its UTC wall-clock time).
+    AutomateJoined {
+        id: crate::automation::AutomateId,
+        name: String,
+        since_ms: u64,
+    },
+    /// The API reports that an automate's connection closed.
+    AutomateLeft {
+        id: crate::automation::AutomateId,
+    },
 }
 
 /// The arrangements of the MultiView (ADR 0014 § 1).
@@ -1024,6 +1044,15 @@ pub enum Source {
     Ui,
     Api,
     Script,
+    /// An automate connected to the native API (ADR 0020).
+    Automate(crate::automation::AutomateId),
+}
+
+impl Source {
+    /// The operator's hands: the UI, or the API (Companion, a control surface, a tool).
+    pub fn is_operator(self) -> bool {
+        matches!(self, Self::Ui | Self::Api)
+    }
 }
 
 /// Identifier of a command, unique within a session.

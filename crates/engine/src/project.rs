@@ -45,6 +45,14 @@ pub struct ProjectSnapshot {
     /// Phase 6: the replay's and the ISO's settings.
     #[serde(default)]
     pub replay: ProjectReplay,
+    /// Phase 7C: how long an operator's switching gesture keeps the automates off (ADR 0020;
+    /// the « Automate » button itself is never saved).
+    #[serde(default = "default_hold_secs")]
+    pub automation_hold_secs: u32,
+}
+
+fn default_hold_secs() -> u32 {
+    crate::automation::DEFAULT_HOLD_SECS
 }
 
 /// The settings of the replay and of the ISO recordings (Phase 6), inputs named by their
@@ -177,6 +185,7 @@ impl State {
             monitor: self.audio.monitor.clone(),
             ftb_ms: self.ftb.duration_ms,
             multiview: self.multiview.clone(),
+            automation_hold_secs: self.automation.hold_secs,
             replay: {
                 let replay = &self.replay;
                 let positions = |ids: &[vma_core::InputId]| {
