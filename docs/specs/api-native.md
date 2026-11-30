@@ -125,3 +125,33 @@ dernier bloc ; `rms`, sur les 300 dernières ms ; `before` / `after` : avant et 
 (et la coupure). Seuls les inputs qui ont du son sont listés. Les vumètres sont lus à ce rythme
 sans passer par `vma-control` ; un client lent saute des envois. Sans son (VMA sans
 `vma-audio`) : `{"type": "error", "error": "no audio levels (VMA runs without sound)"}`.
+
+### Images (ADR 0020 § 5)
+`{"type": "subscribe", "pictures": {"fps": 10}}` (1 à 10 par seconde ; `0` arrête) : VMA
+relit à ce rythme le Program et chaque input en vignettes de 320 × 180, et les écrit dans un
+fichier partagé en mémoire (`/dev/shm/vma-pictures-<pid>` sous Linux, dossier temporaire
+ailleurs ; lisible par cet utilisateur seulement : un automate sur une autre machine n'a pas
+d'images). Réponse :
+```json
+{"type": "subscribed",
+ "pictures": {"fps": 10, "path": "/dev/shm/vma-pictures-4242", "width": 320, "height": 180,
+              "cells": 65, "header_bytes": 64, "bank_bytes": 14980096,
+              "pixels_offset": 4096, "cell_entry_bytes": 48}}
+```
+Disposition du fichier (petit-boutiste) :
+
+| Où | Quoi |
+|---|---|
+| 0 | `VMAPICT1` |
+| 8, 12, 16 | version (1), largeur, hauteur (`u32`) |
+| 20, 24, 28 | cellules au plus (65), octets d'une banque, octets de l'en-tête (64) |
+| 32 | `published` (`u64`) : lectures écrites ; la dernière est dans la banque `(published − 1) % 2` |
+| 40 | `writing` (`u64`) : la lecture en cours d'écriture |
+| banque *b* : 64 + *b* × `bank_bytes` | `u64` index d'image maître *n* ; `u32` cellules ; puis 48 octets par cellule : `u32` id de l'input (`0xFFFFFFFF` : le Program), `u32` son numéro (0 : le Program), 36 octets sa clé (ASCII) |
+| banque + 4096 | les pixels : 230 400 octets par cellule, RGBA8, lignes de 1280 octets, R'G'B' Rec.709 pleine plage, opaques ; le Program d'abord |
+
+Lecture : `published` (acquire), copie de la banque, puis `writing` : la copie est entière si
+`writing < published + 2`, sinon relire. Exemple de lecteur : `vma_api::pictures::read_latest`.
+Les relectures ne tournent que tant qu'un automate est abonné ; le fichier disparaît à la
+fermeture de l'API. Pas de rendu (moteur sans GPU) : `{"type": "error", "error": "no pictures
+(VMA runs without its render engine)"}`.

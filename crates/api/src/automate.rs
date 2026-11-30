@@ -8,7 +8,9 @@
 //! engine is told (`AutomateLeft`).
 //!
 //! `{"type":"subscribe","levels":{"hz":20}}` makes the connection send the mixer's levels
-//! (ADR 0020 § 6), read from the meters' atomics at that pace, never through `vma-control`.
+//! (ADR 0020 § 6), read from the meters' atomics at that pace, never through `vma-control`;
+//! `{"type":"subscribe","pictures":{"fps":10}}` has the Program and the inputs written into a
+//! shared file, whose path the answer gives (module `pictures`).
 
 use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -42,7 +44,15 @@ enum ClientMessage {
     Subscribe {
         #[serde(default)]
         levels: Option<LevelsWanted>,
+        #[serde(default)]
+        pictures: Option<PicturesWanted>,
     },
+}
+
+#[derive(Debug, Deserialize)]
+struct PicturesWanted {
+    /// Pictures per second (1 to 10); 0 stops them.
+    fps: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -112,6 +122,9 @@ async fn connection(mut socket: WebSocket, shared: Shared) {
     }
     tracing::info!(%id, %name, "automate connected");
     follow(&mut socket, &shared, id).await;
+    if let Some(pictures) = shared.pictures.get() {
+        pictures.leave(id.0);
+    }
     // Whatever ended the connection, the automate is gone.
     if let Err(e) = shared
         .commands
@@ -167,8 +180,8 @@ async fn follow(socket: &mut WebSocket, shared: &Shared, id: AutomateId) {
                         Some(Ok(ClientMessage::Command { id: number, command })) => {
                             result(number, run_as(shared, Source::Automate(id), *command).await)
                         }
-                        Some(Ok(ClientMessage::Subscribe { levels })) => {
-                            subscribe(shared, levels, &mut levels_every)
+                        Some(Ok(ClientMessage::Subscribe { levels, pictures })) => {
+                            subscribe(shared, id, levels, pictures, &mut levels_every)
                         }
                     };
                     if !send(socket, &answer).await {
@@ -204,24 +217,56 @@ async fn next_tick(every: &mut Option<tokio::time::Interval>) {
 
 fn subscribe(
     shared: &Shared,
+    id: AutomateId,
     levels: Option<LevelsWanted>,
+    pictures: Option<PicturesWanted>,
     every: &mut Option<tokio::time::Interval>,
 ) -> Value {
-    let Some(LevelsWanted { hz }) = levels else {
+    if levels.is_none() && pictures.is_none() {
         return error("nothing to subscribe to");
-    };
-    if hz == 0 {
-        *every = None;
-        return json!({ "type": "subscribed", "levels": { "hz": 0 } });
     }
-    if shared.levels.get().is_none() {
-        return error("no audio levels (VMA runs without sound)");
+    let mut answer = serde_json::Map::new();
+    answer.insert("type".into(), json!("subscribed"));
+    if let Some(LevelsWanted { hz }) = levels {
+        if hz == 0 {
+            *every = None;
+            answer.insert("levels".into(), json!({ "hz": 0 }));
+        } else if shared.levels.get().is_none() {
+            return error("no audio levels (VMA runs without sound)");
+        } else {
+            let hz = hz.min(MAX_LEVELS_HZ);
+            let mut interval = tokio::time::interval(Duration::from_secs(1) / hz);
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            *every = Some(interval);
+            answer.insert("levels".into(), json!({ "hz": hz }));
+        }
     }
-    let hz = hz.min(MAX_LEVELS_HZ);
-    let mut interval = tokio::time::interval(Duration::from_secs(1) / hz);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    *every = Some(interval);
-    json!({ "type": "subscribed", "levels": { "hz": hz } })
+    if let Some(PicturesWanted { fps }) = pictures {
+        let Some(hub) = shared.pictures.get() else {
+            return error("no pictures (VMA runs without its render engine)");
+        };
+        let fps = fps.min(vma_engine::MAX_PLUGIN_FPS);
+        match hub.subscribe(id.0, fps) {
+            Ok(path) => {
+                answer.insert(
+                    "pictures".into(),
+                    json!({
+                        "fps": fps,
+                        "path": path.display().to_string(),
+                        "width": crate::pictures::WIDTH,
+                        "height": crate::pictures::HEIGHT,
+                        "cells": vma_engine::PLUGIN_CELLS,
+                        "header_bytes": crate::pictures::HEADER_BYTES,
+                        "bank_bytes": crate::pictures::BANK_BYTES,
+                        "pixels_offset": crate::pictures::PIXELS_OFFSET,
+                        "cell_entry_bytes": crate::pictures::CELL_ENTRY_BYTES,
+                    }),
+                );
+            }
+            Err(e) => return error(format!("pictures not shared: {e}")),
+        }
+    }
+    Value::Object(answer)
 }
 
 /// Decibels of a linear level, to 0.1 dB; `null` for silence (JSON has no −∞).

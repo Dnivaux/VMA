@@ -28,7 +28,7 @@ fn wait(state: &StateReader, test: impl Fn(&vma_engine::State) -> bool) {
 fn mean(pixels: &[u8]) -> [u32; 3] {
     let n = (pixels.len() / 4) as u32;
     let mut sum = [0u32; 3];
-    for px in pixels.chunks_exact(4) {
+    for px in pixels.as_chunks::<4>().0 {
         for c in 0..3 {
             sum[c] += u32::from(px[c]);
         }

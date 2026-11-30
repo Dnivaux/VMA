@@ -90,7 +90,7 @@ rfd = "0.17"                                                 # MIT (sélecteur d
 cef = { version = "=156.4.0", default-features = false }     # Apache-2.0 OR MIT
 # Its sys crate, only for where it put CEF (`DEP_CEF_DLL_WRAPPER_CEF_DIR`, io-html's build.rs).
 cef-dll-sys = { version = "=156.4.0", default-features = false } # Apache-2.0 OR MIT
-memmap2 = "0.9"                                              # MIT OR Apache-2.0 (mémoire partagée de l'input HTML)
+memmap2 = "0.9"                                              # MIT OR Apache-2.0 (mémoire partagée de l'input HTML et des images des automates)
 # MultiView titles (ADR 0014): glyph outlines (as egui reads its fonts), a coverage
 # rasteriser, and the UI's font (Ubuntu: Ubuntu Font Licence 1.0).
 skrifa = "0.44"                                              # MIT OR Apache-2.0 (already under egui)

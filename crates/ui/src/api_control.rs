@@ -39,8 +39,9 @@ pub struct ApiControl {
     /// This machine's address on its network, for the guests' links (unless the provided
     /// certificate's name is set).
     local_host: String,
-    /// The mixer's meters, for the automates (ADR 0020 § 6).
+    /// The mixer's meters and the engine's pictures, for the automates (ADR 0020 § 5–6).
     levels: Option<vma_api::Levels>,
+    pictures: Option<std::sync::Arc<dyn vma_api::pictures::PictureSource>>,
 }
 
 impl std::fmt::Debug for ApiControl {
@@ -56,7 +57,7 @@ impl std::fmt::Debug for ApiControl {
 impl ApiControl {
     /// Reads the settings of `path` and starts the APIs (unless `enabled` is `false`), and
     /// the guests' server if `guests` (its self-signed certificate kept next to `path`); the
-    /// automates may follow `levels`.
+    /// automates may follow `levels` and `pictures`.
     pub fn start(
         path: PathBuf,
         enabled: bool,
@@ -64,6 +65,7 @@ impl ApiControl {
         state: StateReader,
         guests: Option<vma_engine::GuestDoors>,
         levels: Option<vma_api::Levels>,
+        pictures: Option<std::sync::Arc<dyn vma_api::pictures::PictureSource>>,
     ) -> Self {
         let settings = std::fs::read_to_string(&path)
             .ok()
@@ -82,6 +84,7 @@ impl ApiControl {
             guest_status: vma_api::ServerStatus::Off,
             local_host: local_address(),
             levels,
+            pictures,
         };
         control.restart();
         control
@@ -108,6 +111,9 @@ impl ApiControl {
                 self.status = api.status().clone();
                 if let Some(levels) = &self.levels {
                     api.set_levels(std::sync::Arc::clone(levels));
+                }
+                if let Some(pictures) = &self.pictures {
+                    api.set_pictures(std::sync::Arc::clone(pictures));
                 }
                 if let Some(doors) = &self.guests {
                     let dir = self.path.parent().map(PathBuf::from).unwrap_or_default();

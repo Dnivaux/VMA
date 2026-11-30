@@ -19,6 +19,7 @@ tracing.workspace = true
 tokio-rustls.workspace = true
 rcgen.workspace = true
 rustls-pki-types.workspace = true
+memmap2.workspace = true
 
 [dev-dependencies]
 rustls-pki-types.workspace = true

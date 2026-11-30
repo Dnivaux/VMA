@@ -297,3 +297,115 @@ fn without_sound_there_are_no_levels() {
         );
     });
 }
+
+/// A source of readings: the Program grey 10, each input grey (its id × 20), at the pace set.
+struct FakePictures {
+    fps: std::sync::atomic::AtomicU32,
+    inputs: Vec<vma_core::InputId>,
+}
+
+impl vma_api::pictures::PictureSource for FakePictures {
+    fn set_fps(&self, fps: u32) {
+        self.fps.store(fps, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn next(
+        &self,
+        timeout: Duration,
+        cell: &mut dyn FnMut(Option<vma_core::InputId>, &[u8]),
+    ) -> Option<u64> {
+        let fps = self.fps.load(std::sync::atomic::Ordering::Relaxed);
+        if fps == 0 {
+            std::thread::sleep(timeout);
+            return None;
+        }
+        std::thread::sleep(Duration::from_secs(1) / fps);
+        cell(None, &[10; vma_engine::CELL_BYTES]);
+        for id in &self.inputs {
+            cell(Some(*id), &[(id.0 * 20) as u8; vma_engine::CELL_BYTES]);
+        }
+        Some(1234)
+    }
+}
+
+/// ADR 0020 § 5: an automate asks for pictures and reads them in the shared file.
+#[test]
+fn an_automate_reads_the_pictures_in_the_shared_file() {
+    let (api, address, _commands, state) = api();
+    let inputs: Vec<_> = state.load().inputs.iter().map(|i| i.id).collect();
+    let fake = std::sync::Arc::new(FakePictures {
+        fps: std::sync::atomic::AtomicU32::new(0),
+        inputs: inputs.clone(),
+    });
+    api.set_pictures(fake.clone());
+    let path = runtime().block_on(async {
+        let mut bot = connect(address).await;
+        say(&mut bot, json!({ "type": "hello", "name": "œil" })).await;
+        next_of(&mut bot, "welcome").await;
+        say(
+            &mut bot,
+            json!({ "type": "subscribe", "pictures": { "fps": 30 } }),
+        )
+        .await;
+        let subscribed = next_of(&mut bot, "subscribed").await;
+        let pictures = &subscribed["pictures"];
+        assert_eq!(pictures["fps"], 10, "10 a second at most");
+        assert_eq!(
+            (pictures["width"].as_u64(), pictures["height"].as_u64()),
+            (Some(320), Some(180))
+        );
+        assert_eq!(fake.fps.load(std::sync::atomic::Ordering::Relaxed), 10);
+        let path = std::path::PathBuf::from(pictures["path"].as_str().unwrap());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let (frame, cells) = loop {
+            if let Some(read) = vma_api::pictures::read_latest(&path).unwrap() {
+                break read;
+            }
+            assert!(Instant::now() < deadline, "no reading");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert_eq!(frame, 1234);
+        assert_eq!(cells.len(), 3);
+        assert_eq!((cells[0].input, cells[0].number), (u32::MAX, 0));
+        assert!(cells[0].pixels.iter().all(|v| *v == 10));
+        for (n, cell) in cells[1..].iter().enumerate() {
+            let input = &state.load().inputs[n];
+            assert_eq!((cell.input, cell.number), (input.id.0, n as u32 + 1));
+            assert_eq!(cell.key, input.key.to_string());
+            assert!(cell.pixels.iter().all(|v| *v == (input.id.0 * 20) as u8));
+        }
+        bot.close(None).await.unwrap();
+        path
+    });
+    // The automate gone, nobody wants pictures.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while fake.fps.load(std::sync::atomic::Ordering::Relaxed) != 0 {
+        assert!(Instant::now() < deadline, "still asked");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    drop(api);
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(
+        !path.exists() || cfg!(windows),
+        "the file goes with the API"
+    );
+}
+
+#[test]
+fn without_a_render_engine_there_are_no_pictures() {
+    let (_api, address, _commands, _state) = api();
+    runtime().block_on(async {
+        let mut bot = connect(address).await;
+        say(&mut bot, json!({ "type": "hello", "name": "aveugle" })).await;
+        next_of(&mut bot, "welcome").await;
+        say(
+            &mut bot,
+            json!({ "type": "subscribe", "pictures": { "fps": 5 } }),
+        )
+        .await;
+        assert_eq!(
+            next_of(&mut bot, "error").await["error"],
+            "no pictures (VMA runs without its render engine)"
+        );
+    });
+}

@@ -10,6 +10,7 @@ mod automate;
 pub mod compat;
 pub mod guests;
 mod native;
+pub mod pictures;
 mod tally;
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -140,6 +141,8 @@ pub(crate) struct Shared {
     pub(crate) automate_ids: std::sync::Arc<std::sync::atomic::AtomicU32>,
     /// The mixer's meters, for the automates (none without sound).
     pub(crate) levels: std::sync::Arc<std::sync::OnceLock<Levels>>,
+    /// The automates' pictures (none without a render engine).
+    pub(crate) pictures: std::sync::Arc<std::sync::OnceLock<std::sync::Arc<pictures::Pictures>>>,
 }
 
 /// The running APIs; dropped, they stop.
@@ -190,6 +193,7 @@ impl Api {
             versions,
             automate_ids: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1)),
             levels: std::sync::Arc::new(std::sync::OnceLock::new()),
+            pictures: std::sync::Arc::new(std::sync::OnceLock::new()),
         };
         let mut status = ApiStatus::default();
         if let Some(address) = config.native {
@@ -228,6 +232,15 @@ impl Api {
     /// are ignored.
     pub fn set_levels(&self, levels: Levels) {
         let _ = self.shared.levels.set(levels);
+    }
+
+    /// The engine's readings of the Program and the inputs, which the automates may follow in
+    /// a shared file (ADR 0020 § 5). Once: later calls are ignored.
+    pub fn set_pictures(&self, source: std::sync::Arc<dyn pictures::PictureSource>) {
+        let _ = self
+            .shared
+            .pictures
+            .set(pictures::Pictures::new(source, self.shared.state.clone()));
     }
 
     /// Starts the guests' server (ADR 0019 § 2): it listens on `config.address` while a guest
@@ -273,6 +286,9 @@ impl Api {
 
 impl Drop for Api {
     fn drop(&mut self) {
+        if let Some(pictures) = self.shared.pictures.get() {
+            pictures.stop();
+        }
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown_timeout(Duration::from_secs(1));
         }

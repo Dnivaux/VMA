@@ -371,6 +371,7 @@ impl<'a> App<'a> {
                 let meters = engine.audio_meters();
                 std::sync::Arc::new(move |level| meters.read(level))
             }),
+            Some(std::sync::Arc::new(engine.plugin_frames())),
         );
         // Synthetic sources asked for on the command line (soaks, rate tests). Without them a
         // soak still needs a moving picture on air: the test pattern. A normal session starts
