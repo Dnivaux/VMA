@@ -6,6 +6,9 @@
 //! commands carry `Source::Automate`: the engine's guard refuses them while « Automate » is
 //! off or the operator holds the controls. When the connection ends, for any reason, the
 //! engine is told (`AutomateLeft`).
+//!
+//! `{"type":"subscribe","levels":{"hz":20}}` makes the connection send the mixer's levels
+//! (ADR 0020 § 6), read from the meters' atomics at that pace, never through `vma-control`.
 
 use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -36,7 +39,20 @@ enum ClientMessage {
         id: Value,
         command: Box<Command>,
     },
+    Subscribe {
+        #[serde(default)]
+        levels: Option<LevelsWanted>,
+    },
 }
+
+#[derive(Debug, Deserialize)]
+struct LevelsWanted {
+    /// Messages per second (1 to [`MAX_LEVELS_HZ`]); 0 stops them.
+    hz: u32,
+}
+
+/// Fastest pace of the levels.
+const MAX_LEVELS_HZ: u32 = 20;
 
 pub(crate) async fn automate(
     Extract(shared): Extract<Shared>,
@@ -114,6 +130,7 @@ async fn follow(socket: &mut WebSocket, shared: &Shared, id: AutomateId) {
     let mut versions = shared.versions.clone();
     let mut last_version = None;
     let mut last_tally = None;
+    let mut levels_every: Option<tokio::time::Interval> = None;
     loop {
         let state = shared.state.load();
         versions.mark_unchanged();
@@ -136,6 +153,12 @@ async fn follow(socket: &mut WebSocket, shared: &Shared, id: AutomateId) {
                     Ok(()) => break,
                     Err(_) => return,
                 },
+                () = next_tick(&mut levels_every) => {
+                    let Some(levels) = shared.levels.get() else { continue };
+                    if !send(socket, &levels_message(&shared.state.load(), levels)).await {
+                        return;
+                    }
+                }
                 received = receive(socket) => {
                     let answer = match received {
                         None => return,
@@ -143,6 +166,9 @@ async fn follow(socket: &mut WebSocket, shared: &Shared, id: AutomateId) {
                         Some(Ok(ClientMessage::Hello { .. })) => error("already introduced"),
                         Some(Ok(ClientMessage::Command { id: number, command })) => {
                             result(number, run_as(shared, Source::Automate(id), *command).await)
+                        }
+                        Some(Ok(ClientMessage::Subscribe { levels })) => {
+                            subscribe(shared, levels, &mut levels_every)
                         }
                     };
                     if !send(socket, &answer).await {
@@ -164,4 +190,87 @@ fn result(number: Value, outcome: Result<vma_engine::CommandId, RunError>) -> Va
             json!({ "type": "result", "id": number, "result": "failed", "error": e.to_string() })
         }
     }
+}
+
+/// Waits for the next tick of `every`; never, without one.
+async fn next_tick(every: &mut Option<tokio::time::Interval>) {
+    match every {
+        Some(every) => {
+            every.tick().await;
+        }
+        None => std::future::pending().await,
+    }
+}
+
+fn subscribe(
+    shared: &Shared,
+    levels: Option<LevelsWanted>,
+    every: &mut Option<tokio::time::Interval>,
+) -> Value {
+    let Some(LevelsWanted { hz }) = levels else {
+        return error("nothing to subscribe to");
+    };
+    if hz == 0 {
+        *every = None;
+        return json!({ "type": "subscribed", "levels": { "hz": 0 } });
+    }
+    if shared.levels.get().is_none() {
+        return error("no audio levels (VMA runs without sound)");
+    }
+    let hz = hz.min(MAX_LEVELS_HZ);
+    let mut interval = tokio::time::interval(Duration::from_secs(1) / hz);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    *every = Some(interval);
+    json!({ "type": "subscribed", "levels": { "hz": hz } })
+}
+
+/// Decibels of a linear level, to 0.1 dB; `null` for silence (JSON has no −∞).
+fn db(linear: f32) -> Value {
+    if linear > 0.0 {
+        json!((f64::from(vma_engine::to_db(linear)) * 10.0).round() / 10.0)
+    } else {
+        Value::Null
+    }
+}
+
+fn reading(r: &vma_engine::MeterReading) -> Value {
+    json!({
+        "peak": r.peak.map(db),
+        "rms": r.rms.map(db),
+    })
+}
+
+fn pair(levels: [vma_engine::MeterReading; 2]) -> Value {
+    let [before, after] = levels;
+    json!({ "before": reading(&before), "after": reading(&after) })
+}
+
+/// The levels of every input with sound and of the buses, now.
+fn levels_message(state: &vma_engine::State, levels: &crate::Levels) -> Value {
+    let inputs: Vec<Value> = state
+        .inputs
+        .iter()
+        .enumerate()
+        .filter_map(|(position, input)| {
+            let read = levels(vma_engine::Level::Input(input.id))?;
+            let mut value = pair(read);
+            if let Value::Object(map) = &mut value {
+                map.insert("number".into(), json!(position + 1));
+                map.insert("key".into(), json!(input.key));
+            }
+            Some(value)
+        })
+        .collect();
+    let mut buses = serde_json::Map::new();
+    for bus in vma_core::AudioBus::ALL {
+        if let Some(read) = levels(vma_engine::Level::Bus(bus)) {
+            let name = match bus {
+                vma_core::AudioBus::Master => "master",
+                vma_core::AudioBus::A => "a",
+                vma_core::AudioBus::B => "b",
+            };
+            buses.insert(name.into(), pair(read));
+        }
+    }
+    json!({ "type": "levels", "inputs": inputs, "buses": buses })
 }

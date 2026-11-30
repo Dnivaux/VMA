@@ -39,6 +39,8 @@ pub struct ApiControl {
     /// This machine's address on its network, for the guests' links (unless the provided
     /// certificate's name is set).
     local_host: String,
+    /// The mixer's meters, for the automates (ADR 0020 § 6).
+    levels: Option<vma_api::Levels>,
 }
 
 impl std::fmt::Debug for ApiControl {
@@ -53,13 +55,15 @@ impl std::fmt::Debug for ApiControl {
 
 impl ApiControl {
     /// Reads the settings of `path` and starts the APIs (unless `enabled` is `false`), and
-    /// the guests' server if `guests` (its self-signed certificate kept next to `path`).
+    /// the guests' server if `guests` (its self-signed certificate kept next to `path`); the
+    /// automates may follow `levels`.
     pub fn start(
         path: PathBuf,
         enabled: bool,
         commands: CommandSender,
         state: StateReader,
         guests: Option<vma_engine::GuestDoors>,
+        levels: Option<vma_api::Levels>,
     ) -> Self {
         let settings = std::fs::read_to_string(&path)
             .ok()
@@ -77,6 +81,7 @@ impl ApiControl {
             guests,
             guest_status: vma_api::ServerStatus::Off,
             local_host: local_address(),
+            levels,
         };
         control.restart();
         control
@@ -101,6 +106,9 @@ impl ApiControl {
         match Api::start(&config, self.commands.clone(), self.state.clone()) {
             Ok(mut api) => {
                 self.status = api.status().clone();
+                if let Some(levels) = &self.levels {
+                    api.set_levels(std::sync::Arc::clone(levels));
+                }
                 if let Some(doors) = &self.guests {
                     let dir = self.path.parent().map(PathBuf::from).unwrap_or_default();
                     let config = vma_api::guests::GuestServerConfig {

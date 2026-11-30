@@ -20,6 +20,12 @@ use vma_engine::{Command, CommandId, CommandSender, Outcome, SendError, Source, 
 
 pub use tally::{TallyLight, tally};
 
+/// Reads a meter of the mixer: before and after fader, `None` for an input without sound
+/// ([`vma_engine::AudioMeters::read`]). Given to the API by [`Api::set_levels`].
+pub type Levels = std::sync::Arc<
+    dyn Fn(vma_engine::Level) -> Option<[vma_engine::MeterReading; 2]> + Send + Sync,
+>;
+
 /// How often the state is looked at for changes (events, tally).
 const STATE_POLL: Duration = Duration::from_millis(10);
 
@@ -132,6 +138,8 @@ pub(crate) struct Shared {
     pub(crate) versions: watch::Receiver<u64>,
     /// Number of the next automate's connection (ADR 0020).
     pub(crate) automate_ids: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    /// The mixer's meters, for the automates (none without sound).
+    pub(crate) levels: std::sync::Arc<std::sync::OnceLock<Levels>>,
 }
 
 /// The running APIs; dropped, they stop.
@@ -181,6 +189,7 @@ impl Api {
             state,
             versions,
             automate_ids: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1)),
+            levels: std::sync::Arc::new(std::sync::OnceLock::new()),
         };
         let mut status = ApiStatus::default();
         if let Some(address) = config.native {
@@ -213,6 +222,12 @@ impl Api {
 
     pub fn status(&self) -> &ApiStatus {
         &self.status
+    }
+
+    /// The mixer's meters, which the automates may follow (ADR 0020 § 6). Once: later calls
+    /// are ignored.
+    pub fn set_levels(&self, levels: Levels) {
+        let _ = self.shared.levels.set(levels);
     }
 
     /// Starts the guests' server (ADR 0019 § 2): it listens on `config.address` while a guest

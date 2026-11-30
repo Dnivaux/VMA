@@ -202,3 +202,98 @@ fn an_automate_must_say_hello_first() {
     assert!(state.load().automation.automates.is_empty());
     assert_eq!(state.load().program, Some(state.load().inputs[0].id));
 }
+
+/// ADR 0020 § 6: an automate follows the mixer's levels at the pace it asks for.
+#[test]
+fn an_automate_follows_the_levels() {
+    let (api, address, _commands, state) = api();
+    let first = state.load().inputs[0].id;
+    let reading = |peak: f32, rms: f32| vma_engine::MeterReading {
+        peak: [peak, peak / 2.0],
+        hold: [peak, peak],
+        rms: [rms, 0.0],
+    };
+    // Input 1 has sound (−6 dB peak, −20 dB RMS left, silence right); input 2 none.
+    api.set_levels(std::sync::Arc::new(move |level| match level {
+        vma_engine::Level::Input(id) if id == first => {
+            Some([reading(0.5012, 0.1), reading(0.25, 0.05)])
+        }
+        vma_engine::Level::Bus(vma_core::AudioBus::Master) => Some([reading(1.0, 0.5); 2]),
+        _ => None,
+    }));
+    runtime().block_on(async {
+        let mut bot = connect(address).await;
+        say(&mut bot, json!({ "type": "hello", "name": "oreille" })).await;
+        next_of(&mut bot, "welcome").await;
+        say(
+            &mut bot,
+            json!({ "type": "subscribe", "levels": { "hz": 50 } }),
+        )
+        .await;
+        let subscribed = next_of(&mut bot, "subscribed").await;
+        assert_eq!(subscribed["levels"]["hz"], 20, "at most 20 a second");
+        let start = Instant::now();
+        let mut levels = Vec::new();
+        for _ in 0..10 {
+            levels.push(next_of(&mut bot, "levels").await);
+        }
+        let took = start.elapsed();
+        assert!(
+            took >= Duration::from_millis(400) && took < Duration::from_millis(1500),
+            "{took:?}"
+        );
+        let last = levels.last().unwrap();
+        let inputs = last["inputs"].as_array().unwrap();
+        assert_eq!(inputs.len(), 1, "{last}");
+        assert_eq!(inputs[0]["number"], 1);
+        assert_eq!(inputs[0]["before"]["peak"], json!([-6.0, -12.0]));
+        assert_eq!(inputs[0]["before"]["rms"], json!([-20.0, null]));
+        assert_eq!(inputs[0]["after"]["rms"][0], -26.0);
+        assert_eq!(last["buses"]["master"]["after"]["peak"][0], 0.0);
+        assert!(last["buses"].get("a").is_none());
+
+        say(
+            &mut bot,
+            json!({ "type": "subscribe", "levels": { "hz": 0 } }),
+        )
+        .await;
+        next_of(&mut bot, "subscribed").await;
+        // No more levels: the next message is the answer to a command.
+        say(
+            &mut bot,
+            json!({ "type": "command", "id": 1, "command": "Cut" }),
+        )
+        .await;
+        loop {
+            let message = tokio::time::timeout(Duration::from_secs(5), bot.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let value: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+            assert_ne!(value["type"], "levels", "stopped");
+            if value["type"] == "result" {
+                break;
+            }
+        }
+    });
+}
+
+#[test]
+fn without_sound_there_are_no_levels() {
+    let (_api, address, _commands, _state) = api();
+    runtime().block_on(async {
+        let mut bot = connect(address).await;
+        say(&mut bot, json!({ "type": "hello", "name": "sourd" })).await;
+        next_of(&mut bot, "welcome").await;
+        say(
+            &mut bot,
+            json!({ "type": "subscribe", "levels": { "hz": 10 } }),
+        )
+        .await;
+        assert_eq!(
+            next_of(&mut bot, "error").await["error"],
+            "no audio levels (VMA runs without sound)"
+        );
+    });
+}

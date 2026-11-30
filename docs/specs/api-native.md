@@ -109,3 +109,19 @@ Les commandes d'un automate sont journalisées avec `"source": {"automate": 3}` 
 
 Une commande refusée n'est pas gardée : l'automate décide de nouveau quand l'état change. Quand
 la connexion se ferme (ou tombe), l'automate disparaît de l'état.
+
+### Niveaux audio (ADR 0020 § 6)
+`{"type": "subscribe", "levels": {"hz": 20}}` (1 à 20 par seconde ; `0` arrête) : réponse
+`{"type": "subscribed", "levels": {"hz": 20}}`, puis à ce rythme :
+```json
+{"type": "levels",
+ "inputs": [{"number": 1, "key": "…",
+             "before": {"peak": [-6.0, -12.0], "rms": [-20.0, null]},
+             "after":  {"peak": [-12.0, -18.1], "rms": [-26.0, null]}}],
+ "buses": {"master": {"before": {…}, "after": {…}}, "a": {…}, "b": {…}}}
+```
+Par canal (gauche, droite), en dBFS au dixième, `null` pour le silence : `peak`, crête du
+dernier bloc ; `rms`, sur les 300 dernières ms ; `before` / `after` : avant et après le fader
+(et la coupure). Seuls les inputs qui ont du son sont listés. Les vumètres sont lus à ce rythme
+sans passer par `vma-control` ; un client lent saute des envois. Sans son (VMA sans
+`vma-audio`) : `{"type": "error", "error": "no audio levels (VMA runs without sound)"}`.

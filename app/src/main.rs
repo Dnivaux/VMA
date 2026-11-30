@@ -367,6 +367,10 @@ impl<'a> App<'a> {
             engine.commands(),
             engine.state(),
             Some(engine.guest_doors()),
+            Some({
+                let meters = engine.audio_meters();
+                std::sync::Arc::new(move |level| meters.read(level))
+            }),
         );
         // Synthetic sources asked for on the command line (soaks, rate tests). Without them a
         // soak still needs a moving picture on air: the test pattern. A normal session starts
