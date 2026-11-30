@@ -6,6 +6,7 @@
 //! the UI's) and read the snapshot `vma-control` publishes. A port that cannot be opened is
 //! reported in [`ApiStatus`]; VMA runs on without it.
 
+mod automate;
 pub mod compat;
 pub mod guests;
 mod native;
@@ -129,6 +130,8 @@ pub(crate) struct Shared {
     pub(crate) state: StateReader,
     /// The state's version, as soon as it changes.
     pub(crate) versions: watch::Receiver<u64>,
+    /// Number of the next automate's connection (ADR 0020).
+    pub(crate) automate_ids: std::sync::Arc<std::sync::atomic::AtomicU32>,
 }
 
 /// The running APIs; dropped, they stop.
@@ -177,6 +180,7 @@ impl Api {
             commands,
             state,
             versions,
+            automate_ids: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1)),
         };
         let mut status = ApiStatus::default();
         if let Some(address) = config.native {
@@ -278,10 +282,19 @@ pub(crate) enum RunError {
 
 /// Sends `command` (source `Api`) and waits for the engine's outcome.
 pub(crate) async fn run(shared: &Shared, command: Command) -> Result<CommandId, RunError> {
+    run_as(shared, Source::Api, command).await
+}
+
+/// Sends `command` from `source` and waits for the engine's outcome.
+pub(crate) async fn run_as(
+    shared: &Shared,
+    source: Source,
+    command: Command,
+) -> Result<CommandId, RunError> {
     let (tx, rx) = oneshot::channel();
     shared
         .commands
-        .send_then(Source::Api, command, move |id, outcome: &Outcome| {
+        .send_then(source, command, move |id, outcome: &Outcome| {
             let _ = tx.send((id, outcome.clone()));
         })
         .map_err(RunError::Send)?;

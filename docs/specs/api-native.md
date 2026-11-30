@@ -80,3 +80,32 @@ Messages texte JSON, du serveur vers le client :
 Seul l'état le plus récent part : un client lent saute des versions, rien ne s'accumule ;
 un client qui ne lit plus pendant 5 s est déconnecté. Les messages du client sont ignorés
 (les pings reçoivent leur pong).
+
+## `GET /automate` (WebSocket, Phase 7C, ADR 0020)
+Le canal d'un **automate** : un programme à part qui commute à la place de l'opératrice
+(le réalisateur au son `vma-auto`, un plugin maison, une IA). Messages texte JSON.
+
+1. Le client se présente, dans les 5 s : `{"type": "hello", "name": "Réalisateur au son"}`
+   (1 à 64 caractères ; 16 automates au plus). Sinon : `{"type": "error", "error": "…"}` et
+   la connexion est fermée.
+2. VMA répond `{"type": "welcome", "id": 3}` (numéro de la connexion), puis envoie `state` et
+   `tally` comme `/events`. L'automate apparaît dans `state.automation.automates`.
+3. Le client envoie `{"type": "command", "id": <n'importe quelle valeur JSON>, "command":
+   {…}}` (une `Command`, comme `POST /commands`). Réponse : `{"type": "result", "id": …,
+   "result": "ok"}`, ou `"result": "rejected"` avec `"error"` (raison du moteur), ou
+   `"result": "failed"` (moteur arrêté, pas de réponse en 2 s).
+4. Un message illisible reçoit `{"type": "error", …}` ; la connexion reste ouverte.
+
+Les commandes d'un automate sont journalisées avec `"source": {"automate": 3}` et son nom
+(`"by"`). Le **garde-fou** les refuse :
+- `the automates are off (« Automate »)` : le bouton « Automate » est coupé (il l'est à
+  chaque démarrage) ;
+- `the operator holds the controls` : l'opératrice a fait un geste de commutation (Preview,
+  Cut, transition, T-Bar, overlay, FTB, replay) depuis l'UI ou une API il y a moins de
+  `state.automation.hold_secs` secondes (30 par défaut) ; la fin est
+  `state.automation.held_until_ms` (heure UTC en ms) ;
+- `only the operator may do this` : `SetAutomation`, `SetAutomationHold`, `AutomateJoined`,
+  `AutomateLeft`.
+
+Une commande refusée n'est pas gardée : l'automate décide de nouveau quand l'état change. Quand
+la connexion se ferme (ou tombe), l'automate disparaît de l'état.

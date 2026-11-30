@@ -6,6 +6,7 @@
 //! - `POST /commands`: one `Command` in JSON; the answer is the engine's outcome.
 //! - `GET /events`: WebSocket; the state at once, then each new state, and the tally when it
 //!   changes.
+//! - `GET /automate`: WebSocket of one automate (ADR 0020, module `automate`).
 
 use std::time::Duration;
 
@@ -31,6 +32,7 @@ pub(crate) fn router(shared: Shared) -> Router {
         .route("/tally", get(tally_now))
         .route("/commands", post(command))
         .route("/events", get(events))
+        .route("/automate", get(crate::automate::automate))
         .layer(axum::extract::DefaultBodyLimit::max(MAX_BODY))
         .with_state(shared)
 }
@@ -91,7 +93,7 @@ async fn events(Extract(shared): Extract<Shared>, upgrade: WebSocketUpgrade) -> 
 }
 
 /// Sends `value` to the client; `false` if it is gone or too slow.
-async fn send(socket: &mut WebSocket, value: &serde_json::Value) -> bool {
+pub(crate) async fn send(socket: &mut WebSocket, value: &serde_json::Value) -> bool {
     let text = value.to_string();
     matches!(
         tokio::time::timeout(SEND_TIMEOUT, socket.send(Message::Text(text.into()))).await,
