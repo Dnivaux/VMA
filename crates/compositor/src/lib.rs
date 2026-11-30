@@ -32,6 +32,7 @@ mod mixer;
 pub mod multiview;
 mod output;
 pub mod readback;
+mod shrink;
 mod target;
 mod test_pattern;
 pub mod thumbnails;
@@ -40,6 +41,7 @@ pub use error::CompositorError;
 pub use frame::{FrameError, FramePipelines, InputFrame, Plane, fit_rect};
 pub use mixer::{INTERNAL_FORMAT, Key, Keys, Mix, MixSpace, Mixer, Source};
 pub use output::{CHROMA_FORMAT, LUMA_FORMAT, OutputLook, OutputStage};
+pub use shrink::Shrink;
 pub use target::RenderTarget;
 pub use test_pattern::{TEST_PATTERN_PERIOD_FRAMES, TestPattern};
 
