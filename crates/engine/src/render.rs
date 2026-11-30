@@ -162,6 +162,8 @@ pub struct RenderEngine {
     ticks: TickGrid,
     guests: crate::GuestDoors,
     io_port: Option<IoPort>,
+    /// The automates' pictures (ADR 0020 § 5).
+    plugin_frames: crate::plugin_frames::PluginFrames,
 }
 
 /// An encoding this long is logged with its phases (a quarter of a 50p tick).
@@ -252,6 +254,13 @@ impl RenderEngine {
             Mixer::new(&device, config.resolution),
         ];
         let painter = ThumbnailPainter::new(&device);
+        let plugin_frames = crate::plugin_frames::PluginFrames::new(device.clone());
+        let plugin = crate::plugin_frames::PluginFramesWriter::new(
+            &plugin_frames,
+            &device,
+            program.frames.targets.each_ref(),
+            config.rate,
+        );
         let stage = OutputStage::new(&device, mixers[0].program());
         let ring = Ring::new(&device, config.resolution);
         let (ready_tx, ready_rx) = crossbeam_channel::bounded(RING);
@@ -386,6 +395,7 @@ impl RenderEngine {
             meters: audio_meters.clone(),
             stage,
             ring: RingWriter::new(ring),
+            plugin,
             gpu_timer,
             ready_tx,
             active_outputs,
@@ -455,6 +465,7 @@ impl RenderEngine {
                 outputs: outputs.clone(),
                 ticks,
                 guests: guests.clone(),
+                plugin_frames,
                 io_port: Some(IoPort {
                     requests: io_requests,
                     events: io_events,
@@ -497,6 +508,12 @@ impl RenderEngine {
     }
 
     /// Creates picture feeds for inputs fed from outside the engine (clonable).
+    /// The automates' pictures (ADR 0020 § 5): thumbnails of the Program and of the inputs,
+    /// read back while someone wants them (clonable).
+    pub fn plugin_frames(&self) -> crate::plugin_frames::PluginFrames {
+        self.plugin_frames.clone()
+    }
+
     /// Meters of the audio mixer (inputs, buses, headphones), for the UI.
     pub fn audio_meters(&self) -> AudioMeters {
         self.audio_meters.clone()
@@ -668,6 +685,8 @@ struct RenderWorker {
     /// FTB, flash and NV12 conversion of the Program for the outputs.
     stage: OutputStage,
     ring: RingWriter,
+    /// The automates' pictures (ADR 0020 § 5).
+    plugin: crate::plugin_frames::PluginFramesWriter,
     /// GPU time of the ticks (`None`: the device has no timestamps).
     gpu_timer: Option<GpuTimer>,
     /// Mapped readback buffers, to `vma-output`.
@@ -739,6 +758,7 @@ impl RenderWorker {
             let ready_tx = &self.ready_tx;
             self.ring
                 .collect(|ready| ready_tx.try_send(Delivery::Read(ready)).is_ok());
+            self.plugin.collect();
             if let Some(timer) = &self.gpu_timer {
                 timer.collect(&self.stats);
             }
@@ -950,8 +970,10 @@ impl RenderWorker {
         };
         let shows = |source| composition.fullscreens.contains(&Some(source));
         let multiview = shows(ViewSource::Multiview);
-        // The MultiView's input cells show the atlas: painted every tick then.
-        let with_thumbnails = frame.is_multiple_of(2) || multiview;
+        // The MultiView's input cells show the atlas: painted every tick then; and on the
+        // ticks read back for the automates.
+        let plugin_due = self.plugin.due(frame);
+        let with_thumbnails = frame.is_multiple_of(2) || multiview || plugin_due;
 
         for ((mixer, out), (mix, keys)) in self
             .mixers
@@ -1032,6 +1054,17 @@ impl RenderWorker {
                 if let Some(value) = cells.get(slot) {
                     value.store(id.0.saturating_add(1), Ordering::Relaxed);
                 }
+            }
+            if plugin_due {
+                // After the Program and the atlas it copies.
+                let inputs = self.sources.iter().map(|(slot, id, _)| (slot, id));
+                self.plugin.encode(
+                    &mut encoder,
+                    self.program.producer.back(),
+                    atlas,
+                    frame,
+                    inputs,
+                );
             }
         }
 

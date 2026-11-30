@@ -21,6 +21,7 @@ mod multiview;
 mod output_spec;
 mod outputs;
 mod plan;
+mod plugin_frames;
 mod project;
 mod ptz;
 mod readback;
@@ -70,6 +71,7 @@ pub use outputs::{
     SyncTest, audio_sample_at, video_pts_ns,
 };
 pub use plan::{PlanFtb, PlanOverlay, PlanProgress, PlanReader, PlanTransition, RenderPlan};
+pub use plugin_frames::{CELL_BYTES, MAX_PLUGIN_FPS, PLUGIN_CELLS, PluginFrame, PluginFrames};
 pub use project::{
     LoadProblem, ProjectInput, ProjectOutput, ProjectReplay, ProjectSnapshot, ProjectStinger,
 };
