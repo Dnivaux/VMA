@@ -419,3 +419,9 @@ vrais appareils avec la partenaire).
 | 7C.4 | `vma-auto`, le réalisateur au son (crate `crates/auto`) : décision pure (plancher de bruit par micro, diaphonie écartée par dominance, attaque 250 ms / maintien 700 ms, plans de 3 à 20 s, vue large après 1,5 s de voix simultanées), client qui se reconnecte, fichier de réglages ; **G10** sur trois voix synthétiques (pas d'enregistrement de personnes dans le dépôt) : bon plan 90,3 % du temps parlé, aucun plan de moins de 3 s ; essai de bout en bout contre la vraie API ; dans le paquet Windows (`Realisateur au son.cmd`) | ✅ |
 | 7C.5 | Images pour les automates (Q9) : le Program réduit en 320×180 (`Shrink`, filtre boîte en lumière linéaire) et les cellules de l'atlas, relus à 10 / s au plus tant qu'un automate est abonné (anneau de 2 tampons, jamais d'attente au rendu), écrits par `vma-pictures` dans un fichier partagé en mémoire (deux banques, compteurs `published` / `writing`, disposition dans [`api-native.md`](docs/specs/api-native.md)) | ✅ |
 | 7C.6 | Outil `--auto-load` (le réalisateur au son par la vraie API, trois caméras, une vue large, trois micros qui parlent à tour de rôle, un débat ; un second automate suit les images) ✅ ; soak G11 de 20 min, **revue** | — |
+
+#### Tests ignorés / manuels (7C)
+| Test | Raison |
+|---|---|
+| [`phase7c-automates.md`](docs/manual-tests/phase7c-automates.md) | Checklist sur de vrais micros et de vraies voix (seuils, diaphonie, interjections, garde-fou vu par l'opératrice) : il faut des personnes et des micros |
+| G10 sur de vraies voix | Le test G10 de la CI (`vma-auto::g10`) utilise trois voix synthétiques (syllabes, pauses, diaphonie, bruit de fond) : aucun enregistrement de personne dans le dépôt. Des enregistrements faits avec l'accord des personnes (checklist) pourront le compléter |
