@@ -3,9 +3,12 @@
 //!
 //! Three « cameras » and a wide shot (colours), three « microphones » (sync sources: a beep
 //! every second), « Automate » on. Every cycle, the microphones speak in turns by their mutes:
-//! one, the next, the third, two at once (a debate: the wide shot), silence. Measured: the
-//! share of the spoken time with the right shot on air, the shots shorter than the minimum,
-//! the pictures the second automate finds in the shared file.
+//! one, the next, the third, two at once (a debate: the wide shot), silence. Checked: every
+//! turn gets its shot before it ends, no shot is shorter than the minimum, the second
+//! automate finds the pictures in the shared file at the pace asked. The share of the spoken
+//! time with the right shot is reported for information only: a sync source beeps once a
+//! second, so a turn waits up to a second for its first beep (the director's quality is
+//! measured by G10, on speech-like voices).
 
 use std::io::Read as _;
 use std::net::SocketAddr;
@@ -40,6 +43,10 @@ pub struct AutoLoadReport {
     pub cycles: u64,
     pub spoken: Duration,
     pub right: Duration,
+    /// Turns with a voice that ended, and those whose shot came on air before their end.
+    pub turns: u64,
+    pub turns_reached: u64,
+    pub missed_turns: Vec<String>,
     /// Program changes while the load ran, and those shorter than the minimum.
     pub cuts: u64,
     pub short_shots: Vec<String>,
@@ -74,7 +81,8 @@ impl AutoLoadReport {
     pub fn passed(&self) -> bool {
         self.failure.is_none()
             && self.cycles > 0
-            && self.share() >= 0.8
+            && self.turns > 0
+            && self.turns_reached == self.turns
             && self.short_shots.is_empty()
             && self.pictures_rate() >= f64::from(PICTURES_FPS) * 0.9
             && self.cells_checked > 0
@@ -294,6 +302,8 @@ impl Load<'_> {
     ) -> anyhow::Result<()> {
         let start = Instant::now();
         let mut heard: &[usize] = &[];
+        let mut turn_started = Duration::ZERO;
+        let mut reached = false;
         let mut program = self.state.load().program;
         let mut shot_since = Instant::now();
         let mut first_cut = true;
@@ -306,6 +316,20 @@ impl Load<'_> {
                 .find(|(from, to, _)| (*from..*to).contains(&in_cycle))
                 .map_or(&[][..], |(_, _, on)| *on);
             if now != heard {
+                if !heard.is_empty() {
+                    self.report.turns += 1;
+                    if reached {
+                        self.report.turns_reached += 1;
+                    } else if self.report.missed_turns.len() < 10 {
+                        self.report.missed_turns.push(format!(
+                            "micros {heard:?} de {:.0} s à {:.0} s : plan jamais à l'antenne",
+                            turn_started.as_secs_f64(),
+                            t.as_secs_f64()
+                        ));
+                    }
+                }
+                turn_started = t;
+                reached = false;
                 for (n, m) in microphones.iter().enumerate() {
                     self.apply(Command::SetInputMute {
                         input: *m,
@@ -339,6 +363,7 @@ impl Load<'_> {
                 self.report.spoken += STEP;
                 if on_air == expected {
                     self.report.right += STEP;
+                    reached = true;
                 }
             }
             observer.check(self.state);
@@ -532,7 +557,12 @@ pub fn write_report(s: &mut String, r: &AutoLoadReport) {
     let _ = writeln!(s, "| Cycles | {} |", r.cycles);
     let _ = writeln!(
         s,
-        "| **Bon plan à l'antenne** (temps parlé) | **{:.1} %** ({:.0} s sur {:.0} s ; ≥ 80 % attendu) |",
+        "| **Tours qui ont eu leur plan** avant leur fin | **{} sur {}** |",
+        r.turns_reached, r.turns
+    );
+    let _ = writeln!(
+        s,
+        "| Bon plan à l'antenne (temps parlé ; pour information : un bip par seconde) | {:.1} % ({:.0} s sur {:.0} s) |",
         r.share() * 100.0,
         r.right.as_secs_f64(),
         r.spoken.as_secs_f64()
@@ -560,8 +590,9 @@ pub fn write_report(s: &mut String, r: &AutoLoadReport) {
     let _ = writeln!(s, "| Commandes refusées | {} |", r.refused_count);
     let _ = writeln!(s, "| Durée | {:.0} s |", r.elapsed.as_secs_f64());
     for line in r
-        .short_shots
+        .missed_turns
         .iter()
+        .chain(&r.short_shots)
         .chain(&r.cells_wrong)
         .chain(&r.refused)
         .take(20)

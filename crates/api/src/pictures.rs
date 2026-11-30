@@ -180,6 +180,9 @@ pub(crate) struct Pictures {
     /// The file, once made (`Err`: it could not be).
     file: Mutex<Option<Result<PathBuf, String>>>,
     stop: Arc<AtomicBool>,
+    /// `vma-pictures`, joined by [`Self::stop`]: never left running while the process exits
+    /// (it may hold the last reference to GPU buffers).
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 impl Pictures {
@@ -190,6 +193,7 @@ impl Pictures {
             wanted: Mutex::new(Vec::new()),
             file: Mutex::new(None),
             stop: Arc::new(AtomicBool::new(false)),
+            thread: Mutex::new(None),
         })
     }
 
@@ -230,10 +234,11 @@ impl Pictures {
         let path = default_dir().join(format!("vma-pictures-{}", std::process::id()));
         let file = SharedFile::create(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let me = Arc::clone(self);
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("vma-pictures".into())
             .spawn(move || me.run(file))
             .map_err(|e| e.to_string())?;
+        *self.thread.lock().unwrap_or_else(PoisonError::into_inner) = Some(thread);
         tracing::info!(path = %path.display(), "automates' pictures shared");
         Ok(path)
     }
@@ -274,11 +279,21 @@ impl Pictures {
 }
 
 impl Pictures {
-    /// Stops `vma-pictures` (within 200 ms; the file goes with it) and the engine's readings
-    /// (the API closes: its connections are cut without leaving).
+    /// Stops the engine's readings (the API closes: its connections are cut without leaving)
+    /// and `vma-pictures`, and waits for it (within 200 ms; the file goes with it).
     pub(crate) fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
         self.source.set_fps(0);
+        let thread = self
+            .thread
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(thread) = thread
+            && thread.join().is_err()
+        {
+            tracing::error!("vma-pictures panicked");
+        }
     }
 }
 
