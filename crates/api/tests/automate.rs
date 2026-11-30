@@ -385,10 +385,7 @@ fn an_automate_reads_the_pictures_in_the_shared_file() {
     }
     drop(api);
     std::thread::sleep(Duration::from_millis(400));
-    assert!(
-        !path.exists() || cfg!(windows),
-        "the file goes with the API"
-    );
+    assert!(!path.exists(), "the file goes with the API");
 }
 
 #[test]
