@@ -42,7 +42,13 @@ jobs:
               'mfh264enc', 'openh264enc', 'avenc_aac', 'mfaacenc', 'h264parse', 'aacparse',
               'matroskamux', 'mp4mux', 'flvmux', 'rtmp2sink', 'mpegtsmux', 'tsdemux', 'srtsink',
               'srtsrc', 'vp8alphadecodebin', 'vp9alphadecodebin', 'avdec_prores', 'avdec_png',
-              'mfvideosrc', 'jpegdec', 'pngdec') {
+              'mfvideosrc', 'jpegdec', 'pngdec', 'avdec_qtrle',
+              # ISO and replay (Phase 6)
+              'splitmuxsink', 'avdec_h264', 'openh264dec',
+              # remote guests and their return (Phase 7B, ADR 0019)
+              'webrtcbin', 'nicesrc', 'nicesink', 'dtlssrtpenc', 'dtlssrtpdec', 'rtpbin',
+              'rtpvp8pay', 'rtpvp8depay', 'vp8enc', 'vp8dec', 'rtpopuspay', 'rtpopusdepay',
+              'opusenc', 'opusdec', 'rtph264pay', 'rtph264depay') {
             & "$probe\gst-inspect-1.0.exe" --exists $e
             if ($LASTEXITCODE -eq 0) { Write-Host "${e}: ok" } else { Write-Host "${e}: MISSING"; $failed += $e }
           }
