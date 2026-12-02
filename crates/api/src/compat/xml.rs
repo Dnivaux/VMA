@@ -54,10 +54,39 @@ fn kind(spec: &InputSpec) -> &'static str {
         // A remote guest (7B): the reference's name for its call inputs, as a public XML
         // sample of its users' forum shows it (2026-11-28; not in its help).
         InputSpec::Guest { .. } => "VideoCall",
-        // A native title (8A): the name the reference is believed to give its titles; to check
-        // against its XML at step 7, which also writes the fields.
+        // A native title (8A): the name the reference is believed to give its titles, with
+        // its fields as `text` and `image` children; to check against a real XML of the
+        // partner's (checklist of 8A).
         InputSpec::Title { .. } => "GT",
     }
+}
+
+/// A title's fields: `<text index="0" name="Nom.Text">…</text>` for texts and numbers,
+/// `<image index="3" name="Logo.Source">…</image>` for images (rank in the template);
+/// hidden ones say so (`visible="False"`).
+fn title_fields(title: &vma_engine::TitleState) -> Vec<Element> {
+    use vma_engine::TitleFieldKind;
+    title
+        .template
+        .fields
+        .iter()
+        .enumerate()
+        .filter_map(|(n, f)| {
+            let (tag, suffix) = match f.kind {
+                TitleFieldKind::Text | TitleFieldKind::Number => ("text", "Text"),
+                TitleFieldKind::Image => ("image", "Source"),
+                TitleFieldKind::Colour => return None,
+            };
+            let mut element = Element::new(tag)
+                .attr("index", n)
+                .attr("name", format!("{}.{suffix}", f.name));
+            if title.hidden.iter().any(|h| h.eq_ignore_ascii_case(&f.name)) {
+                element = element.attr("visible", "False");
+            }
+            element.text = Some(title.value(&f.name).unwrap_or_default());
+            Some(element)
+        })
+        .collect()
 }
 
 fn effect(setting: TransitionSetting) -> String {
@@ -236,6 +265,11 @@ pub fn state_tree(state: &State) -> Element {
         if matches!(input.spec, InputSpec::Replay { .. }) {
             element = element.child(replay(state));
         }
+        if let Some(title) = &input.title {
+            for child in title_fields(title) {
+                element = element.child(child);
+            }
+        }
         inputs = inputs.child(element);
     }
     let mut overlays = Element::new("overlays");
@@ -405,5 +439,70 @@ mod tests {
         assert!(xml.contains(r#"type="VideoCall""#), "{xml}");
         assert!(xml.contains(r#"callConnected="False""#), "{xml}");
         assert!(!xml.contains(&link));
+    }
+
+    /// H5: a title is a `GT` input with its texts and images (values set, else defaults);
+    /// colours are not written; a hidden field says so.
+    #[test]
+    fn a_title_writes_its_fields() {
+        use vma_engine::{Command, Event, TemplateInfo, TitleField, TitleFieldKind};
+        let mut state = State::new(vma_engine::Format {
+            rate: vma_core::FrameRate::FPS_50,
+            resolution: vma_core::Resolution::HD_1080,
+        });
+        state
+            .apply(&Command::AddInput {
+                spec: InputSpec::Title {
+                    template: vma_engine::TitleTemplate::Builtin("bandeau".into()),
+                },
+                name: None,
+            })
+            .unwrap();
+        let id = state.inputs[0].id;
+        let field = |name: &str, kind, default: &str| TitleField {
+            name: name.into(),
+            kind,
+            default: default.into(),
+        };
+        state.apply_event(&Event::TitleTemplate {
+            input: id,
+            template: TemplateInfo {
+                fields: vec![
+                    field("Nom", TitleFieldKind::Text, "Prénom Nom"),
+                    field("Couleur", TitleFieldKind::Colour, "#C81E2D"),
+                    field("Logo", TitleFieldKind::Image, ""),
+                ],
+                clocks: Vec::new(),
+            },
+        });
+        for command in [
+            Command::SetTitleFields {
+                input: id,
+                fields: vec![("Nom".into(), "Zoë & Lina".into())],
+            },
+            Command::SetTitleFieldVisible {
+                input: id,
+                field: "Logo".into(),
+                visible: false,
+            },
+        ] {
+            state.apply(&command).unwrap();
+        }
+        let tree = state_tree(&state);
+        assert_eq!(
+            tree.query(&format!("{ROOT}/inputs/input[1]/@type"))
+                .as_deref(),
+            Some("GT")
+        );
+        let xml = state_xml(&state);
+        assert!(
+            xml.contains(r#"<text index="0" name="Nom.Text">Zoë &amp; Lina</text>"#),
+            "{xml}"
+        );
+        assert!(
+            xml.contains(r#"<image index="2" name="Logo.Source" visible="False"></image>"#),
+            "{xml}"
+        );
+        assert!(!xml.contains("Couleur"), "{xml}");
     }
 }

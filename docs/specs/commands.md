@@ -405,6 +405,17 @@ apportées en codant (à relire) :
   resterait caché). Les commandes dérivées sont journalisées sous l'identifiant et la source
   de la commande d'origine.
 - `TitleState::ticker_since_ns` : les défilants repartent à chaque `TitleAnimate In`.
+
+### Étape 7 (API compat)
+- `SetTitleFieldVisible { input, field, visible }` : les éléments qui montrent ce champ (texte,
+  image, défilant) sont dessinés ou non (`TitleState::hidden`, gardé dans le projet).
+- `ClockAction::Value { ms }` : la valeur d'un chrono, sa durée gardée (`ChangeCountdown`).
+- Événement `TitleTemplate { input, template: { fields, clocks } }` : ce que la mise en page a
+  lu du modèle (noms, types et défauts des champs, chronos), publié par `vma-control` quand une
+  mise en page change ; `TitleState::template` (pas dans le projet) sert à l'API (rang des
+  champs, XML) et aux raccourcis (« Champ »). `TitleState::value(name)` : la valeur posée,
+  sinon le défaut du modèle.
+- `Shortcut::selected` : le `SelectedName` d'un raccourci (« Champ »).
 - **Projet** : préréglages, préréglage choisi et position gardés ; rechargés par
   `SetTitlePresets` et `SetTitlePosition`.
 - Tests : `control::tests::{title_presets_and_position, titles_animate_in_and_out_of_overlays}`.

@@ -97,6 +97,12 @@ input : `shortTitle`, `volume`, `muted`, `solo`, `balance`, `gainDb`, `audiobuss
 `meterF2`, `solo`, `sendToMaster`, `headphonesVolume`) ; `recording` : attribut `duration`.
 Au-delà de la version 27, il lit des champs que VMA n'a pas (Q2).
 
+**Titres** (Phase 8A, étape 7) : un titre est un input de `type` `GT` ; ses champs en enfants,
+`<text index="0" name="Nom.Text">valeur</text>` (textes et nombres) et `<image index="3"
+name="Logo.Source">fichier</image>` (`index` : rang dans le modèle ; valeur posée, sinon celle
+du modèle ; `visible="False"` s'il est caché) ; les couleurs ne sont pas écrites. Forme à
+vérifier sur un XML réel de la partenaire (checklist 8A).
+
 **À confirmer par l'observation** (Q3) : noms des types d'input (`type`), valeurs de `state`,
 nom des enfants de `audio`, échelle de `volume` et des vumètres, attributs des overlays.
 
@@ -229,6 +235,33 @@ l'onglet PTZ de l'input, réglage de l'UI chez VMA). Un mouvement dure jusqu'à 
 
 Tests : `compat::functions::ptz::tests::{moves_take_their_speed_from_value, virtual_inputs}`.
 Type des inputs virtuels dans le XML : `Capture` (à observer, Q3).
+
+### Titres (Phase 8A, étape 7)
+`Input` : un titre (refus sinon). **Champ** : `SelectedName` (`Nom` ou `Nom.Text` : ce qui suit
+le premier `.` est ignoré) ou `SelectedIndex` (rang dans le modèle, depuis 0) ; sans l'un ni
+l'autre, le premier champ du bon type. **Chrono** : `SelectedIndex` = rang parmi les chronos du
+modèle (depuis 0), `SelectedName` = son numéro (`1`, `Chrono1`) ; sans, le premier. Durées :
+`hh:mm:ss`, `mm:ss` ou secondes (décimales permises).
+
+| Fonction | Paramètres | Effet dans VMA | État | Vu |
+|---|---|---|---|---|
+| `SetText` | champ, Value | valeur d'un champ texte ou nombre | oui | d |
+| `SetImage` | champ, Value = fichier | image d'un champ image | oui | d |
+| `SetColor` | champ, Value = `#RRGGBB` (ou `#RRGGBBAA`) | valeur d'un champ couleur | oui | d |
+| `SetTextColour` | champ, Value | sans champ : le champ couleur « CouleurTexte » du modèle (VMA n'a pas de couleur par texte) | partiel | d |
+| `SetTextVisible` / `On` / `Off`, `SetImageVisible` / `On` / `Off` | champ | montre / cache les éléments qui montrent ce champ (`SetTitleFieldVisible`) | oui | d |
+| `SetCountdown` | chrono, Value = durée | durée et valeur, arrêté ou non (`Set`) | oui | d |
+| `ChangeCountdown` | chrono, Value = durée | valeur seule, durée gardée (`Value`) | oui | d |
+| `StartCountdown` / `PauseCountdown` / `StopCountdown` | chrono | départ / arrêt à sa valeur / retour à sa durée, arrêté | oui (Pause = arrêt, à vérifier) | d |
+| `AdjustCountdown` | chrono, Value = secondes (±) | correction | oui | d |
+| `SelectTitlePreset` | Value = numéro depuis 0 | rappelle un préréglage | oui (base 0 à vérifier) | d |
+| `NextTitlePreset` / `PreviousTitlePreset` | | suivant / précédent, en boucle | oui | d |
+| `TitleBeginAnimation` | Value = `TransitionIn` / `TransitionOut` | animation d'entrée / de sortie (les autres valeurs : refusées) | partiel | d |
+| `AdjustTitleNumber` | champ, Value = ajout (1 par défaut) | **propre à VMA** : nombre du champ plus `Value` | oui | — |
+| `DataSource…` | | sources de données : étape 8 | non | d |
+
+Tests : `compat::functions::titles::tests::{fields_are_set_by_name_rank_or_kind,
+countdowns_presets_and_animations}`, `compat::xml::tests::a_title_writes_its_fields`.
 
 ### Général
 | Fonction | Paramètres | Effet dans VMA | État | Vu |

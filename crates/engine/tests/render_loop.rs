@@ -1590,6 +1590,16 @@ fn a_title_is_laid_out_and_drawn_on_air() {
     let title = state.load().inputs[0].id;
     assert!(wait_for(Duration::from_secs(2), || feedback.on_air()
         == OnAir::Input(title)));
+    // Its template's fields reach the state once laid out (the API and the shortcuts read
+    // them there).
+    assert!(wait_for(Duration::from_secs(5), || state.load().inputs[0]
+        .title
+        .as_ref()
+        .is_some_and(|t| t
+            .template
+            .fields
+            .iter()
+            .any(|f| f.name == "Nom"))));
     // The bar of « bandeau » (canvas 96, 846, 820 × 104) at a third of 1920 × 1080: its
     // colour #C81E2D over the Program's black, once the layout thread has drawn it.
     let bar = |spawned: &mut Spawned| {

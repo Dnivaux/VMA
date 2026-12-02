@@ -36,6 +36,10 @@ pub struct Shortcut {
     /// Its `Duration` (transitions), in milliseconds.
     #[serde(default)]
     pub duration_ms: Option<u32>,
+    /// Its `SelectedName` (titles: the field, « Nom »; or the clock), the « Champ » of the
+    /// editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected: Option<String>,
 }
 
 /// How a shortcut names its input: the input itself (its key: renumbering does not change
@@ -59,6 +63,10 @@ impl Shortcut {
             && self.function.chars().all(|c| c.is_ascii_alphanumeric())
             && self
                 .value
+                .as_deref()
+                .is_none_or(|v| v.chars().count() <= MAX_SHORTCUT_TEXT)
+            && self
+                .selected
                 .as_deref()
                 .is_none_or(|v| v.chars().count() <= MAX_SHORTCUT_TEXT)
             && !matches!(self.input, Some(ShortcutInput::Number(0)))
@@ -118,6 +126,7 @@ pub fn default_shortcuts() -> Vec<Shortcut> {
         input,
         value: None,
         duration_ms: None,
+        selected: None,
     };
     let mut shortcuts: Vec<Shortcut> = (1..=9u32)
         .map(|n| {

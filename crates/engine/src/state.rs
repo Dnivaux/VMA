@@ -665,6 +665,11 @@ pub enum HtmlAction {
 /// Something that happened outside `vma-control` and changes the state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
+    /// The layout of title `input` read its template: its fields and clocks.
+    TitleTemplate {
+        input: InputId,
+        template: crate::title::TemplateInfo,
+    },
     /// A report of the client of PTZ camera `input`.
     Ptz {
         input: InputId,
@@ -1198,6 +1203,15 @@ impl State {
         let mut io = Vec::new();
         let preview = self.preview;
         let changed = match event {
+            Event::TitleTemplate { input, template } => self
+                .input_mut(*input)
+                .ok()
+                .and_then(|i| i.title.as_mut())
+                .is_some_and(|t| {
+                    let changed = t.template != *template;
+                    t.template.clone_from(template);
+                    changed
+                }),
             Event::Ptz { input, event } => self.ptz_event(*input, event),
             Event::AutomationHeld { until_ms } => {
                 // Only while « Automate » is on: a hold then means nothing.
@@ -1520,6 +1534,23 @@ impl State {
                 let changed = title.presets != *presets || title.preset != *selected;
                 title.presets.clone_from(presets);
                 title.preset = *selected;
+                Ok(Change::from(changed))
+            }
+            Command::SetTitleFieldVisible {
+                input,
+                field,
+                visible,
+            } => {
+                if !crate::title::valid_field_name(field) {
+                    return Err(Rejection::InvalidTitleFields);
+                }
+                let title = self.title_mut(*input)?;
+                let changed = if *visible {
+                    title.hidden.remove(field)
+                } else {
+                    title.hidden.len() < crate::title::MAX_TITLE_FIELDS
+                        && title.hidden.insert(field.clone())
+                };
                 Ok(Change::from(changed))
             }
             Command::SetTitlePosition { input, position } => {
@@ -2591,6 +2622,13 @@ impl State {
                     commands.push(Command::SetTitlePosition {
                         input: id,
                         position: title.position,
+                    });
+                }
+                for field in &title.hidden {
+                    commands.push(Command::SetTitleFieldVisible {
+                        input: id,
+                        field: field.clone(),
+                        visible: false,
                     });
                 }
                 if !title.fields.is_empty() {

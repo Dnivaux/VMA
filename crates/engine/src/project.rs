@@ -185,6 +185,8 @@ impl State {
                         presets: t.presets.clone(),
                         preset: t.preset,
                         position: t.position,
+                        hidden: t.hidden.clone(),
+                        template: crate::title::TemplateInfo::default(),
                     }),
                 })
                 .collect(),

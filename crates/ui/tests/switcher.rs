@@ -3247,6 +3247,7 @@ fn shortcut(
         input,
         value: None,
         duration_ms: None,
+        selected: None,
     }
 }
 

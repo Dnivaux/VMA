@@ -153,6 +153,7 @@ pub(crate) struct LayoutJob {
     template: TitleTemplate,
     fields: BTreeMap<String, String>,
     position: TitlePosition,
+    hidden: Vec<String>,
 }
 
 /// What each title's last layout prepared, by input: the UI reads its fields and problems.
@@ -288,7 +289,10 @@ impl LayoutWorker {
         let values = Values(job.fields.clone().into_iter().collect());
         let (w, h) = (self.resolution.width(), self.resolution.height());
         let p = job.position;
-        let placed = template.placed([p.x as f32, p.y as f32], f32::from(p.scale_pct) / 100.0);
+        let hidden: Vec<&str> = job.hidden.iter().map(String::as_str).collect();
+        let placed = template
+            .without(&hidden)
+            .placed([p.x as f32, p.y as f32], f32::from(p.scale_pct) / 100.0);
         let built = vma_titles::build(
             &placed,
             &values,
@@ -361,6 +365,29 @@ impl LayoutWorker {
     }
 }
 
+/// What the state keeps of a layout's template.
+fn template_info(prepared: &Prepared) -> crate::title::TemplateInfo {
+    use crate::title::{TitleField, TitleFieldKind};
+    use vma_titles::template::FieldKind;
+    crate::title::TemplateInfo {
+        fields: prepared
+            .fields
+            .iter()
+            .map(|f| TitleField {
+                name: f.name.clone(),
+                kind: match f.kind {
+                    FieldKind::Text => TitleFieldKind::Text,
+                    FieldKind::Image => TitleFieldKind::Image,
+                    FieldKind::Colour => TitleFieldKind::Colour,
+                    FieldKind::Number => TitleFieldKind::Number,
+                },
+                default: f.default.clone(),
+            })
+            .collect(),
+        clocks: prepared.clocks.clone(),
+    }
+}
+
 /// The clocks `template` shows, each once, in order.
 fn clocks_of(template: &Template) -> Vec<u8> {
     let mut clocks = Vec::new();
@@ -401,8 +428,18 @@ struct TitleEntry {
     slot: Arc<TitleSlot>,
     timing: TitleTiming,
     /// The template and values last handed to `vma-title-layout`.
-    laid_out: Option<(TitleTemplate, BTreeMap<String, String>, TitlePosition)>,
+    laid_out: Option<Wanted>,
+    /// The layout last reported to the state.
+    reported: Option<Arc<Prepared>>,
 }
+
+/// What a title is laid out from.
+type Wanted = (
+    TitleTemplate,
+    BTreeMap<String, String>,
+    TitlePosition,
+    Vec<String>,
+);
 
 impl TitleSync {
     pub(crate) fn set_factory(&mut self, factory: TitleFactory) {
@@ -440,6 +477,7 @@ impl TitleSync {
                         slot: factory.slot(),
                         timing: TitleTiming::default(),
                         laid_out: None,
+                        reported: None,
                     });
                     self.entries.len() - 1
                 }
@@ -452,13 +490,19 @@ impl TitleSync {
                 entry.slot.timing.store(Arc::new(timing));
                 entry.timing = timing;
             }
-            let wanted = (template.clone(), title.fields.clone(), title.position);
+            let wanted: Wanted = (
+                template.clone(),
+                title.fields.clone(),
+                title.position,
+                title.hidden.iter().cloned().collect(),
+            );
             if entry.laid_out.as_ref() != Some(&wanted) {
                 let job = LayoutJob {
                     slot: Arc::clone(&entry.slot),
                     template: wanted.0.clone(),
                     fields: wanted.1.clone(),
                     position: wanted.2,
+                    hidden: wanted.3.clone(),
                 };
                 match factory.jobs.try_send(job) {
                     Ok(()) => entry.laid_out = Some(wanted),
@@ -490,6 +534,24 @@ impl TitleSync {
             .iter()
             .map(|e| (e.input, e.serial, Arc::clone(&e.slot)))
             .collect()
+    }
+
+    /// The titles whose template, as their last layout read it, is not yet in the state.
+    pub(crate) fn new_templates(&mut self) -> Vec<(vma_core::InputId, crate::title::TemplateInfo)> {
+        let mut out = Vec::new();
+        for e in &mut self.entries {
+            let prepared = e.slot.prepared.load_full();
+            if prepared.name.is_empty()
+                || e.reported
+                    .as_ref()
+                    .is_some_and(|r| Arc::ptr_eq(r, &prepared))
+            {
+                continue;
+            }
+            out.push((e.input, template_info(&prepared)));
+            e.reported = Some(prepared);
+        }
+        out
     }
 
     /// The UI's view of each title's layout.

@@ -417,3 +417,18 @@ fn a_template_is_placed_and_scaled() {
     }
     assert_eq!(p.animations.entry[2].distance, 20.0);
 }
+
+/// Hidden fields: the elements that show them are left out, the others kept.
+#[test]
+fn elements_of_hidden_fields_are_left_out() {
+    let t = Template::parse(&lower_third("")).unwrap();
+    assert_eq!(t.without(&[]), t);
+    let w = t.without(&["role", "Logo"]);
+    // The role's line and the logo go; the bar, the name and the clock stay.
+    assert_eq!(w.elements.len(), t.elements.len() - 2);
+    assert!(
+        !w.elements
+            .iter()
+            .any(|e| matches!(e, vma_titles::template::Element::Image(_)))
+    );
+}

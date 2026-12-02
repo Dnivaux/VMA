@@ -8,6 +8,7 @@ use super::call::Call;
 
 mod ptz;
 mod replay;
+mod titles;
 
 /// Why a call is not turned into commands. Written as is in `ER` lines and HTTP 500 bodies.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -502,6 +503,9 @@ pub fn resolve(call: &Call, state: &State) -> Result<Vec<Command>, CompatError> 
         return commands;
     }
     if let Some(commands) = replay::resolve(&cx, &name) {
+        return commands;
+    }
+    if let Some(commands) = titles::resolve(&cx, &name) {
         return commands;
     }
     Err(CompatError::Unsupported(cx.name()))

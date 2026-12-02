@@ -32,15 +32,17 @@ pub enum Category {
     Playback,
     Replay,
     Ptz,
+    Titles,
 }
 
 impl Category {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Transitions,
         Self::Overlays,
         Self::Outputs,
         Self::Sound,
         Self::Playback,
+        Self::Titles,
         Self::Replay,
         Self::Ptz,
     ];
@@ -54,6 +56,7 @@ impl Category {
             Self::Playback => "Lecture des vidéos",
             Self::Replay => "Replay",
             Self::Ptz => "Caméras PTZ",
+            Self::Titles => "Titres",
         }
     }
 }
@@ -73,6 +76,8 @@ pub struct FunctionInfo {
     pub example: &'static str,
     /// It reads `Duration` (milliseconds).
     pub duration: bool,
+    /// It reads `SelectedName` (a title's field or clock: « Champ » in the editor).
+    pub selected: bool,
 }
 
 /// Every function of the editor, in the order of the list.
@@ -101,6 +106,9 @@ pub fn shortcut_call(shortcut: &Shortcut) -> Call {
     }
     if let Some(ms) = shortcut.duration_ms {
         params.push(("Duration".to_owned(), ms.to_string()));
+    }
+    if let Some(selected) = &shortcut.selected {
+        params.push(("SelectedName".to_owned(), selected.clone()));
     }
     Call::with_params(shortcut.function.clone(), params)
 }
@@ -133,6 +141,7 @@ fn table() -> Vec<FunctionInfo> {
             value_hint,
             example,
             duration: false,
+            selected: false,
         });
     };
     let volume = "volume de 0 à 100";
@@ -913,10 +922,115 @@ fn table() -> Vec<FunctionInfo> {
                 value_hint: "",
                 example: "",
                 duration: true,
+                selected: false,
             },
         );
     }
+    t.extend(titles());
     t
+}
+
+/// The title functions (Phase 8A step 7): all read a field or a clock (`SelectedName`).
+fn titles() -> Vec<FunctionInfo> {
+    use Arg::{No, Optional, Required};
+    let f =
+        |name: &str, label: &str, value: Arg, value_hint: &'static str, example: &'static str| {
+            FunctionInfo {
+                name: name.to_owned(),
+                category: Category::Titles,
+                label: label.to_owned(),
+                input: Required,
+                value,
+                value_hint,
+                example,
+                duration: false,
+                selected: true,
+            }
+        };
+    let time = "durée : hh:mm:ss, mm:ss ou secondes";
+    vec![
+        f(
+            "SetText",
+            "Texte d'un champ",
+            Optional,
+            "le texte",
+            "Zoë Martin",
+        ),
+        f(
+            "SetImage",
+            "Image d'un champ",
+            Optional,
+            "fichier PNG ou JPEG",
+            "C:/logos/club.png",
+        ),
+        f(
+            "SetColor",
+            "Couleur d'un champ",
+            Required,
+            "couleur #RRGGBB ou #RRGGBBAA",
+            "#C81E2D",
+        ),
+        f(
+            "SetTextColour",
+            "Couleur du texte (champ CouleurTexte)",
+            Required,
+            "couleur #RRGGBB",
+            "#FFFFFF",
+        ),
+        f("SetTextVisible", "Montrer ou cacher un texte", No, "", ""),
+        f("SetTextVisibleOn", "Montrer un texte", No, "", ""),
+        f("SetTextVisibleOff", "Cacher un texte", No, "", ""),
+        f("SetImageVisible", "Montrer ou cacher une image", No, "", ""),
+        f("SetImageVisibleOn", "Montrer une image", No, "", ""),
+        f("SetImageVisibleOff", "Cacher une image", No, "", ""),
+        f(
+            "AdjustTitleNumber",
+            "Ajouter à un nombre (propre à VMA)",
+            Optional,
+            "ajout : 1, -1, 2…",
+            "1",
+        ),
+        f(
+            "SetCountdown",
+            "Régler un chrono (durée)",
+            Required,
+            time,
+            "00:10:00",
+        ),
+        f(
+            "ChangeCountdown",
+            "Changer la valeur d'un chrono",
+            Required,
+            time,
+            "05:00",
+        ),
+        f("StartCountdown", "Démarrer un chrono", No, "", ""),
+        f("PauseCountdown", "Arrêter un chrono", No, "", ""),
+        f("StopCountdown", "Remettre un chrono à sa durée", No, "", ""),
+        f(
+            "AdjustCountdown",
+            "Corriger un chrono",
+            Required,
+            "secondes (négatif : moins)",
+            "-10",
+        ),
+        f(
+            "SelectTitlePreset",
+            "Rappeler un préréglage",
+            Required,
+            "numéro, à partir de 0",
+            "0",
+        ),
+        f("NextTitlePreset", "Préréglage suivant", No, "", ""),
+        f("PreviousTitlePreset", "Préréglage précédent", No, "", ""),
+        f(
+            "TitleBeginAnimation",
+            "Animation d'entrée ou de sortie",
+            Required,
+            "TransitionIn ou TransitionOut",
+            "TransitionIn",
+        ),
+    ]
 }
 
 #[cfg(test)]
@@ -1045,5 +1159,21 @@ mod tests {
                 input: None
             }]
         );
+    }
+
+    /// A title shortcut sends its « Champ » as `SelectedName`.
+    #[test]
+    fn a_title_shortcut_names_its_field() {
+        let shortcut = Shortcut {
+            function: "SetText".into(),
+            input: Some(ShortcutInput::Number(1)),
+            value: Some("Zoë".into()),
+            selected: Some("Nom".into()),
+            ..vma_engine::default_shortcuts()[0].clone()
+        };
+        let call = shortcut_call(&shortcut);
+        assert_eq!(call.param("SelectedName"), Some("Nom"));
+        assert!(function("SetText").is_some_and(|f| f.selected));
+        assert!(function("Cut").is_some_and(|f| !f.selected));
     }
 }

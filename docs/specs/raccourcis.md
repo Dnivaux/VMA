@@ -112,3 +112,10 @@ Global Shortcuts », « Assigning Multiple Functions to a single Shortcut », «
   Réglages (la référence en fait un onglet des réglages).
 - Checklist : [`phase5-raccourcis.md`](../manual-tests/phase5-raccourcis.md) (vrai clavier,
   AZERTY, Windows).
+
+## 8. Titres (Phase 8A, étape 7)
+- Catégorie **Titres** : `SetText`, `SetImage`, `SetColor`, `SetTextColour`, visibilité,
+  chronos (`SetCountdown`…), préréglages, `TitleBeginAnimation`, `AdjustTitleNumber`.
+- Paramètre **« Champ »** (`Shortcut::selected`, envoyé en `SelectedName`) : choisi dans la
+  liste des champs quand l'input est un titre déjà mis en page, sinon tapé ; vide : le premier
+  champ du bon type. Pour les chronos : `Chrono1`, `Chrono2`…

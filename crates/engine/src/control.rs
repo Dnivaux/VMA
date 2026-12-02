@@ -978,6 +978,9 @@ impl Controller {
     /// Retries render source updates a full channel could not take.
     pub(crate) fn flush_sources(&mut self) {
         self.sources.flush();
+        for (input, template) in self.sources.titles.new_templates() {
+            self.event(Event::TitleTemplate { input, template });
+        }
     }
 
     /// Turns new render feedback into state events. Started is applied before done (a
@@ -1462,6 +1465,7 @@ mod tests {
             input: Some(ShortcutInput::Key(key)),
             value: None,
             duration_ms: None,
+            selected: None,
         };
         let shortcuts = vec![
             shortcut.clone(),
@@ -2085,6 +2089,15 @@ mod tests {
             }),
             Err(Rejection::InvalidTitlePresets)
         );
+        // Hidden fields, kept in the project too.
+        state
+            .apply(&Command::SetTitleFieldVisible {
+                input: id,
+                field: "Fonction".into(),
+                visible: false,
+            })
+            .unwrap();
+        assert!(title(&state).hidden.contains("Fonction"));
         let position = TitlePosition {
             x: -40,
             y: 25,
@@ -2115,8 +2128,8 @@ mod tests {
         assert!(other.load_problems.is_empty(), "{:?}", other.load_problems);
         let (a, b) = (title(&state), title(&other));
         assert_eq!(
-            (&a.presets, a.preset, a.position, &a.fields),
-            (&b.presets, b.preset, b.position, &b.fields)
+            (&a.presets, a.preset, a.position, &a.fields, &a.hidden),
+            (&b.presets, b.preset, b.position, &b.fields, &b.hidden)
         );
     }
 

@@ -421,6 +421,12 @@ pub enum Command {
         #[serde(default)]
         selected: Option<usize>,
     },
+    /// Shows or hides the elements that show a field of a title.
+    SetTitleFieldVisible {
+        input: InputId,
+        field: String,
+        visible: bool,
+    },
     /// Where a title is drawn and how big.
     SetTitlePosition {
         input: InputId,

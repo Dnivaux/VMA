@@ -354,6 +354,7 @@ impl Switcher {
                         input: None,
                         value: None,
                         duration_ms: None,
+                        selected: None,
                     },
                 });
                 self.shortcuts_ui.capturing = false;
@@ -500,6 +501,9 @@ impl Switcher {
             if f.input != Arg::No {
                 input_choice(ui, &mut draft.shortcut, f, state);
             }
+            if f.selected {
+                field_choice(ui, &mut draft.shortcut, state);
+            }
             if f.value != Arg::No {
                 ui.horizontal(|ui| {
                     let label = ui.label("Valeur");
@@ -587,6 +591,7 @@ fn keys_of(key: Key, modifiers: egui::Modifiers) -> Shortcut {
         input: None,
         value: None,
         duration_ms: None,
+        selected: None,
     }
 }
 
@@ -603,6 +608,9 @@ fn describe_target(shortcut: &Shortcut, state: &State) -> String {
         None => String::new(),
     };
     let mut parts = vec![input];
+    if let Some(field) = &shortcut.selected {
+        parts.push(format!("champ {field}"));
+    }
     if let Some(value) = &shortcut.value {
         parts.push(format!("valeur {value}"));
     }
@@ -631,6 +639,62 @@ fn fit_to_function(shortcut: &mut Shortcut, f: &FunctionInfo, state: &State) {
     if !f.duration {
         shortcut.duration_ms = None;
     }
+    if !f.selected {
+        shortcut.selected = None;
+    }
+}
+
+/// The field (or clock) of a title function: chosen among the title's when its input is a
+/// laid-out title, else typed; empty: the first field of the right kind.
+fn field_choice(ui: &mut egui::Ui, shortcut: &mut Shortcut, state: &State) {
+    let fields: Vec<String> = match shortcut.input {
+        Some(ShortcutInput::Key(key)) => state
+            .inputs
+            .iter()
+            .find(|i| i.key == key)
+            .and_then(|i| i.title.as_ref())
+            .map(|t| t.template.fields.iter().map(|f| f.name.clone()).collect())
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    ui.horizontal(|ui| {
+        let label = ui.label("Champ");
+        let mut text = shortcut.selected.clone().unwrap_or_default();
+        if fields.is_empty() {
+            ui.add(
+                egui::TextEdit::singleline(&mut text)
+                    .hint_text("Nom")
+                    .desired_width(160.0),
+            )
+            .labelled_by(label.id);
+        } else {
+            let shown = if text.is_empty() {
+                "le premier".to_owned()
+            } else {
+                text.clone()
+            };
+            egui::ComboBox::from_id_salt("vma.shortcut_field")
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(text.is_empty(), "le premier").clicked() {
+                        text.clear();
+                    }
+                    for name in &fields {
+                        if ui.selectable_label(text == *name, name).clicked() {
+                            text.clone_from(name);
+                        }
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+        }
+        ui.label(
+            RichText::new("champ du titre (chronos : Chrono1…) ; vide : le premier")
+                .small()
+                .weak(),
+        );
+        shortcut.selected = (!text.trim().is_empty()).then(|| text.trim().to_owned());
+    });
 }
 
 /// What the function needs and the shortcut does not give.

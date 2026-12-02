@@ -574,6 +574,25 @@ impl Template {
         out
     }
 
+    /// The template without the elements that show a field of `hidden` (a text, an image or
+    /// a ticker whose value names it; any case).
+    pub fn without(&self, hidden: &[&str]) -> Template {
+        let mut out = self.clone();
+        if hidden.is_empty() {
+            return out;
+        }
+        let shows_hidden = |value: &str| {
+            placeholders(value).any(|name| hidden.iter().any(|h| h.eq_ignore_ascii_case(name)))
+        };
+        out.elements.retain(|e| match e {
+            Element::Text(t) => !shows_hidden(&t.value),
+            Element::Image(i) => !shows_hidden(&i.value),
+            Element::Ticker(t) => !shows_hidden(&t.value),
+            Element::Rect(_) | Element::Clock(_) => true,
+        });
+        out
+    }
+
     /// The groups' names, the unnamed group first: an element's group is its place here.
     pub fn groups(&self) -> Vec<&str> {
         let mut groups = vec![""];

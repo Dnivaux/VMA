@@ -5,7 +5,7 @@
 //! arrives (as replay marks): the journal replays them, the render thread computes their
 //! value at each picture's time.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -54,6 +54,61 @@ pub struct TitleState {
     /// Where the title is drawn and how big.
     #[serde(default, skip_serializing_if = "TitlePosition::is_default")]
     pub position: TitlePosition,
+    /// Fields hidden: the elements that show them are not drawn (`SetTextVisible`…).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden: BTreeSet<String>,
+    /// Its template's fields and clocks, as its last layout read them (an event of
+    /// `vma-control`): for the API (field numbers, the XML) and the shortcuts. Not in the
+    /// project.
+    #[serde(default, skip_serializing_if = "TemplateInfo::is_empty")]
+    pub template: TemplateInfo,
+}
+
+/// What the layout read of a title's template.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TemplateInfo {
+    pub fields: Vec<TitleField>,
+    pub clocks: Vec<u8>,
+}
+
+impl TemplateInfo {
+    pub fn is_empty(&self) -> bool {
+        self.fields.is_empty() && self.clocks.is_empty()
+    }
+}
+
+/// A field of a title's template.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TitleField {
+    pub name: String,
+    pub kind: TitleFieldKind,
+    pub default: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TitleFieldKind {
+    Text,
+    Image,
+    Colour,
+    Number,
+}
+
+impl TitleState {
+    /// The value of field `name`: set, else its template's default (as written).
+    pub fn value(&self, name: &str) -> Option<String> {
+        self.fields
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.clone())
+            .or_else(|| {
+                self.template
+                    .fields
+                    .iter()
+                    .find(|f| f.name.eq_ignore_ascii_case(name))
+                    .map(|f| f.default.clone())
+            })
+    }
 }
 
 /// A saved set of a title's values.
@@ -200,6 +255,15 @@ impl ClockState {
                 self.base_ms = self.duration_ms;
                 self.running_since_ns = None;
             }
+            ClockAction::Value { ms } => {
+                if ms > MAX_CLOCK_MS {
+                    return Err(ClockError::TooLong(ms));
+                }
+                self.base_ms = ms;
+                if self.running_since_ns.is_some() {
+                    self.running_since_ns = Some(now()?);
+                }
+            }
             ClockAction::Direction { up } => {
                 if self.running_since_ns.is_some() {
                     let now = now()?;
@@ -229,6 +293,10 @@ pub enum ClockAction {
     },
     /// Back to its duration, stopped.
     Reset,
+    /// Its value now (its duration kept; it keeps running or not).
+    Value {
+        ms: u32,
+    },
     /// Counting up or down from its value now.
     Direction {
         up: bool,
@@ -283,6 +351,17 @@ mod tests {
         assert_eq!(c.value_ms(200 * S), 0, "stays at zero");
         c.apply(ClockAction::Reset, None).unwrap();
         assert_eq!((c.value_ms(300 * S), c.running()), (60_000, false));
+        // Its value changed, its duration kept, running on from the new value.
+        c.apply(ClockAction::Start, Some(300 * S)).unwrap();
+        c.apply(ClockAction::Value { ms: 10_000 }, Some(301 * S))
+            .unwrap();
+        assert_eq!(c.value_ms(303 * S), 8_000);
+        assert_eq!(c.duration_ms, 60_000);
+        assert_eq!(
+            c.apply(ClockAction::Value { ms: 1 }, None),
+            Err(ClockError::NotDated),
+            "running: needs a date"
+        );
     }
 
     #[test]

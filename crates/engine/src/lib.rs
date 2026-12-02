@@ -103,8 +103,9 @@ pub use stats::{RenderCpuSummary, RenderStats, RenderStatsSnapshot};
 pub use timeline::{Timeline, Timelines};
 pub use title::{
     ClockAction, ClockError, ClockState, MAX_CLOCK_MS, MAX_PRESET_NAME, MAX_TITLE_FIELDS,
-    MAX_TITLE_PRESETS, MAX_TITLE_VALUE, TITLE_CLOCKS, TitleAnimation, TitleMotion, TitlePosition,
-    TitlePreset, TitleState, TitleTemplate, valid_field_name,
+    MAX_TITLE_PRESETS, MAX_TITLE_VALUE, TITLE_CLOCKS, TemplateInfo, TitleAnimation, TitleField,
+    TitleFieldKind, TitleMotion, TitlePosition, TitlePreset, TitleState, TitleTemplate,
+    valid_field_name,
 };
 pub use titles::{Prepared as TitleLayout, TitleReports};
 pub use vma_audio::{MAX_GAIN_DB, MeterReading, SoloMode, to_db};
