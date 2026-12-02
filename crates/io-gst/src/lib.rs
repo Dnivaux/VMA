@@ -49,7 +49,7 @@ pub use mode::{CaptureMode, Encoding};
 pub use output::{
     EncoderChoice, GstOutput, OutputFeed, OutputFormat, RecordSettings, Skipped, StreamSettings,
 };
-pub use outputs::{OutputActivity, config_folder, default_record_folder};
+pub use outputs::{OutputActivity, config_folder, default_record_folder, default_titles_folder};
 pub use record::RecordActivity;
 pub use replay_player::ReplayActivity;
 pub use runtime::{IoOptions, IoProbe, IoRuntime, PipelineInfo};

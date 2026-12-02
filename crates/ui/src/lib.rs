@@ -21,7 +21,8 @@ pub use output_stats::{OutputStatsRow, output_stats};
 pub use project::ProjectFiles;
 pub use switcher::{
     ApiView, AudioView, CaptureChoice, FileKind, GuestFile, Images, IoView, ProjectNotice,
-    ProjectRequest, ProjectView, ReplayFolder, ShortcutsFile, Switcher, View,
+    ProjectRequest, ProjectView, ReplayFolder, ShortcutsFile, Switcher, TitleFile, TitleLayouts,
+    View,
 };
 pub use tally::{TALLY_PREVIEW, TALLY_PROGRAM, Tally};
 
@@ -63,6 +64,10 @@ pub trait IoStatus: std::fmt::Debug {
     }
     /// Where recordings go when no folder is chosen.
     fn default_record_folder(&self) -> Option<PathBuf> {
+        None
+    }
+    /// Where the operator's title templates are (listed in « Ajouter → Titre »).
+    fn titles_folder(&self) -> Option<PathBuf> {
         None
     }
     /// Microphones and line inputs, headphones and speakers connected now.
@@ -128,7 +133,7 @@ pub struct HeadphonesActivity {
 }
 
 /// What a native dialog was opened for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Pick {
     Input(FileKind),
     /// The folder of a recording output.
@@ -139,6 +144,8 @@ enum Pick {
     GuestFile(GuestFile),
     /// A file of keyboard shortcuts, to write or to read.
     Shortcuts(ShortcutsFile),
+    /// A title's template, picture or presets.
+    Title(TitleFile),
 }
 
 /// File dialog running on its own thread: the UI keeps drawing while it is open.
@@ -277,6 +284,9 @@ impl MainUi {
         let devices = io.devices();
         let activity = |output| io.output_activity(output);
         let record_folder = io.default_record_folder();
+        let titles_folder = io.titles_folder();
+        let title_reports = self.engine.title_reports();
+        let titles = |input| title_reports.get(input);
         let (audio_sources, audio_sinks) = io.audio_devices();
         let headphones = io.headphones();
         let ndi_unavailable = io.ndi_unavailable();
@@ -300,6 +310,7 @@ impl MainUi {
                 capture_mode: &capture_mode,
                 output_activity: &activity,
                 record_folder: record_folder.as_deref(),
+                titles_folder: titles_folder.as_deref(),
                 audio_sources: &audio_sources,
                 audio_sinks: &audio_sinks,
                 headphones: headphones.as_ref(),
@@ -314,6 +325,7 @@ impl MainUi {
             audio: AudioView { levels: &levels },
             project: self.project.view(),
             api: self.api.view(),
+            titles: TitleLayouts(&titles),
         };
         self.switcher.show(ui, &view);
         let request = self.switcher.take_project_request();
@@ -357,7 +369,8 @@ impl MainUi {
                 self.switcher
                     .take_shortcuts_file_request()
                     .map(Pick::Shortcuts)
-            });
+            })
+            .or_else(|| self.switcher.take_title_file_request().map(Pick::Title));
         if let Some(pick) = wanted
             && self.picker.is_none()
         {
@@ -370,7 +383,7 @@ impl MainUi {
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) | Ok(None) => self.picker = None,
             Ok(Some(path)) => {
-                let spec = match picker.pick {
+                let spec = match picker.pick.clone() {
                     Pick::Input(FileKind::Video) => InputSpec::File { path },
                     Pick::Input(FileKind::Image) => InputSpec::Image { path },
                     Pick::Input(FileKind::Stinger(slot)) => {
@@ -410,6 +423,14 @@ impl MainUi {
                         self.picker = None;
                         return;
                     }
+                    Pick::Title(which) => {
+                        let state = self.engine.state().load();
+                        let commands = self.engine.commands();
+                        self.switcher
+                            .set_title_file(which, &path, &state, &commands);
+                        self.picker = None;
+                        return;
+                    }
                 };
                 let command = Command::AddInput { spec, name: None };
                 if let Err(e) = self.engine.commands().send(Source::Ui, command) {
@@ -424,6 +445,7 @@ impl MainUi {
 /// Runs the native file dialog (`rfd`) on a thread of its own; `None` if it cannot start.
 fn open_dialog(pick: Pick, ctx: egui::Context) -> Option<Picker> {
     let (tx, result) = std::sync::mpsc::channel();
+    let asked = pick.clone();
     let spawned = std::thread::Builder::new()
         .name("vma-file-dialog".into())
         .spawn(move || {
@@ -434,7 +456,7 @@ fn open_dialog(pick: Pick, ctx: egui::Context) -> Option<Picker> {
                     Some("Dossier du replay (un SSD dédié de préférence)")
                 }
                 Pick::ReplayFolder(ReplayFolder::Iso) => Some("Dossier des fichiers ISO"),
-                Pick::GuestFile(_) | Pick::Shortcuts(_) => None,
+                Pick::GuestFile(_) | Pick::Shortcuts(_) | Pick::Title(_) => None,
             };
             if let Some(title) = folder_title {
                 let folder = rfd::FileDialog::new().set_title(title).pick_folder();
@@ -473,6 +495,33 @@ fn open_dialog(pick: Pick, ctx: egui::Context) -> Option<Picker> {
                 ctx.request_repaint();
                 return;
             }
+            if let Pick::Title(which) = &pick {
+                let file = match which {
+                    TitleFile::Template => rfd::FileDialog::new()
+                        .set_title("Ajouter un titre (modèle JSON)")
+                        .add_filter("Modèles de titres", &["json"])
+                        .add_filter("Tous les fichiers", &["*"])
+                        .pick_file(),
+                    TitleFile::Image { field, .. } => rfd::FileDialog::new()
+                        .set_title(format!("Image du champ « {field} »"))
+                        .add_filter("Images", &["png", "jpg", "jpeg"])
+                        .add_filter("Tous les fichiers", &["*"])
+                        .pick_file(),
+                    TitleFile::PresetsImport(_) => rfd::FileDialog::new()
+                        .set_title("Importer des préréglages (CSV)")
+                        .add_filter("CSV", &["csv", "txt"])
+                        .add_filter("Tous les fichiers", &["*"])
+                        .pick_file(),
+                    TitleFile::PresetsExport(_) => rfd::FileDialog::new()
+                        .set_title("Exporter les préréglages (CSV)")
+                        .add_filter("CSV", &["csv"])
+                        .set_file_name("prereglages.csv")
+                        .save_file(),
+                };
+                let _ = tx.send(file);
+                ctx.request_repaint();
+                return;
+            }
             let Pick::Input(kind) = pick else {
                 return;
             };
@@ -496,7 +545,10 @@ fn open_dialog(pick: Pick, ctx: egui::Context) -> Option<Picker> {
             ctx.request_repaint();
         });
     match spawned {
-        Ok(_) => Some(Picker { pick, result }),
+        Ok(_) => Some(Picker {
+            pick: asked,
+            result,
+        }),
         Err(e) => {
             tracing::error!(error = %e, "cannot open the file dialog");
             None

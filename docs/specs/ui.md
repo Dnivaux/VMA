@@ -442,3 +442,22 @@ Dans les réglages d'un input caméra, SRT ou NDI® (ou d'un input virtuel), sec
 - **Réglages → Automates** : « Après un geste de commutation, les automates attendent »
   (1 à 600 s, `SetAutomationHold`), puis la liste des automates connectés.
 - Test : `switcher::the_automate_button_and_its_settings`.
+
+## Titres natifs (Phase 8A, étape 6, ADR 0021)
+- **Ajouter → Titre** : les modèles fournis (Bandeau, Titre, Chrono, Bandeau défilant, Lieu et
+  date, Logo d'angle), puis « Mes modèles » (les `.json` de Documents/VMA/Titres, relus toutes
+  les 2 s quand le menu est ouvert), puis « Fichier de modèle… ».
+- **Réglages de l'input** d'un titre : le modèle ; ce qui n'a pas pu être dessiné (« Non
+  dessiné : … », couleur d'alerte) ; chaque champ selon son type (texte, couleur avec alpha,
+  image « Choisir… » / « Retirer ») ; **« En direct »** (coché : chaque frappe part à l'antenne ;
+  décoché : « Mettre à jour » envoie tout, « Annuler » oublie) ; « Valeurs par défaut ».
+- **Préréglages** : liste, précédent / suivant (en boucle), « Nouveau préréglage » (avec un
+  nom), « Remplacer », « Supprimer », « Importer CSV… » / « Exporter CSV… » (colonne
+  « Préréglage » puis une par champ ; `,` ou `;`, comme l'écrit un tableur ; une case vide
+  laisse la valeur du modèle).
+- **Chronos** du modèle : durée (`m:ss`, `h:mm:ss`, dixièmes) et « Régler », « Démarrer » /
+  « Arrêter », « Remettre », −1 s / +1 s, « Monte » (décoché : compte à rebours).
+- **Animation** « Entrée » / « Sortie » (jouées d'elles-mêmes avec les overlays), **Position**
+  x / y en pixels du modèle et **Taille** en %, « Remettre ».
+- Tests : `switcher::{titles_are_added_from_the_menu, a_title_is_edited_in_its_settings}`,
+  `title_settings::tests::*` (CSV aller-retour, durées).

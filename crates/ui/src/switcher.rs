@@ -36,12 +36,14 @@ mod replay;
 mod shortcuts;
 mod srt_input;
 mod stinger;
+mod title_settings;
 
 pub use api_settings::ApiView;
 pub use guest_settings::GuestFile;
 pub use project_bar::{ProjectNotice, ProjectRequest, ProjectView};
 pub use replay::ReplayFolder;
 pub use shortcuts::ShortcutsFile;
+pub use title_settings::TitleFile;
 
 /// Width of the transition column.
 const COLUMN_WIDTH: f32 = 150.0;
@@ -115,6 +117,8 @@ pub struct IoView<'a> {
     pub output_activity: &'a dyn Fn(OutputId) -> Option<OutputActivity>,
     /// Where recordings go when no folder is chosen.
     pub record_folder: Option<&'a Path>,
+    /// Where the operator's title templates are.
+    pub titles_folder: Option<&'a Path>,
     /// Microphones and line inputs connected now.
     pub audio_sources: &'a [CaptureChoice],
     /// Headphones and speakers connected now.
@@ -148,6 +152,7 @@ impl IoView<'static> {
             capture_mode: &no_mode,
             output_activity: &no_activity,
             record_folder: None,
+            titles_folder: None,
             audio_sources: &[],
             audio_sinks: &[],
             headphones: None,
@@ -187,6 +192,25 @@ pub struct View<'a> {
     pub project: ProjectView<'a>,
     /// The control APIs (ADR 0012).
     pub api: ApiView<'a>,
+    /// What the last layout of a title prepared: its template's fields, its problems.
+    pub titles: TitleLayouts<'a>,
+}
+
+/// What the last layout of each title prepared (`None`: not laid out yet).
+pub struct TitleLayouts<'a>(
+    pub &'a dyn Fn(InputId) -> Option<std::sync::Arc<vma_engine::TitleLayout>>,
+);
+
+impl TitleLayouts<'_> {
+    pub fn get(&self, input: InputId) -> Option<std::sync::Arc<vma_engine::TitleLayout>> {
+        (self.0)(input)
+    }
+}
+
+impl std::fmt::Debug for TitleLayouts<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TitleLayouts")
+    }
 }
 
 /// What the switcher reads of the audio mixer.
@@ -266,6 +290,7 @@ pub struct Switcher {
     /// Changed by the operator since the caller last took them.
     global_shortcuts_changed: bool,
     shortcuts_ui: shortcuts::ShortcutsUi,
+    titles_ui: title_settings::TitleUi,
     /// Time of the last frame shown (messages from outside a frame).
     last_time: f64,
 }
@@ -329,6 +354,7 @@ impl Default for Switcher {
             global_shortcuts: vma_engine::default_shortcuts(),
             global_shortcuts_changed: false,
             shortcuts_ui: shortcuts::ShortcutsUi::default(),
+            titles_ui: title_settings::TitleUi::default(),
             last_time: 0.0,
         }
     }
@@ -943,6 +969,7 @@ impl Switcher {
             self.file_request = Some(FileKind::Image);
             ui.close();
         }
+        self.title_menu_entry(ui, view);
         ui.separator();
         let taken = view
             .state
@@ -1191,6 +1218,7 @@ impl Switcher {
             }
             self.ptz_settings(ui, view, input);
             self.guest_settings(ui, view, input);
+            self.title_settings(ui, view, input);
             if let Some(playback) = input.playback {
                 let mut looping = playback.looping;
                 if ui

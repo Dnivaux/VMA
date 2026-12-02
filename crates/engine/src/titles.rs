@@ -45,6 +45,8 @@ pub struct Prepared {
     pub fields: Vec<vma_titles::template::FieldSpec>,
     /// The template's canvas (the unit of a title's position).
     pub canvas: [f32; 2],
+    /// The clocks the template shows, in order.
+    pub clocks: Vec<u8>,
     pub group_boxes: [[f32; 4]; MAX_GROUPS],
     pub digit_sets: Vec<DigitSet>,
     pub plan: AnimationPlan,
@@ -319,6 +321,7 @@ impl LayoutWorker {
             name: template.name.clone(),
             fields: template.fields.clone(),
             canvas: template.canvas,
+            clocks: clocks_of(&template),
             group_boxes: built.group_boxes,
             digit_sets: built.digit_sets,
             plan: AnimationPlan::new(&placed),
@@ -356,6 +359,19 @@ impl LayoutWorker {
         );
         template
     }
+}
+
+/// The clocks `template` shows, each once, in order.
+fn clocks_of(template: &Template) -> Vec<u8> {
+    let mut clocks = Vec::new();
+    for e in &template.elements {
+        if let vma_titles::template::Element::Clock(c) = e
+            && !clocks.contains(&c.clock)
+        {
+            clocks.push(c.clock);
+        }
+    }
+    clocks
 }
 
 fn read_template(path: &PathBuf) -> Result<Template, String> {

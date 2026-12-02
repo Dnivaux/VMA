@@ -775,6 +775,10 @@ impl vma_ui::IoStatus for Io {
         Some(vma_io_gst::default_record_folder())
     }
 
+    fn titles_folder(&self) -> Option<std::path::PathBuf> {
+        Some(vma_io_gst::default_titles_folder())
+    }
+
     fn ndi_unavailable(&self) -> Option<String> {
         match self.0.as_ref().map(vma_io_gst::IoRuntime::ndi) {
             None => Some("le thread d'entrées n'a pas démarré".into()),

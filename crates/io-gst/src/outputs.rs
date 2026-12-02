@@ -58,6 +58,15 @@ pub fn default_record_folder() -> PathBuf {
     glib::user_special_dir(glib::UserDirectory::Videos).unwrap_or_else(glib::home_dir)
 }
 
+/// Where the operator's title templates are (ADR 0021, question B): `VMA/Titres` in the
+/// user's Documents folder (else the home folder).
+pub fn default_titles_folder() -> PathBuf {
+    glib::user_special_dir(glib::UserDirectory::Documents)
+        .unwrap_or_else(glib::home_dir)
+        .join("VMA")
+        .join("Titres")
+}
+
 /// VMA's own folder in the user's configuration (Linux: `$XDG_CONFIG_HOME/vma`, usually
 /// `~/.config/vma`; Windows: `%LOCALAPPDATA%\\vma`): autosaves, stream keys, recent projects.
 pub fn config_folder() -> PathBuf {

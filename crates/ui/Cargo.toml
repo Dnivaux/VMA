@@ -22,6 +22,8 @@ vma-api.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 qrcode.workspace = true
+csv.workspace = true
+vma-titles.workspace = true
 
 [dev-dependencies]
 rqrr.workspace = true

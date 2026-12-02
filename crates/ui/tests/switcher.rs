@@ -60,6 +60,10 @@ struct Rig {
     pictures: Option<[egui::TextureHandle; 3]>,
     /// Draw them (`harness_on(_, true)`).
     render: bool,
+    /// Titles: the operator's templates folder, each title's last layout.
+    titles_folder: Option<std::path::PathBuf>,
+    titles: std::collections::HashMap<InputId, std::sync::Arc<vma_engine::TitleLayout>>,
+    title_files: Vec<vma_ui::TitleFile>,
     /// The project bar: what it shows, what it asked.
     project_path: Option<std::path::PathBuf>,
     project_modified: bool,
@@ -155,6 +159,9 @@ fn harness_on(state: State, render: bool) -> Harness<'static, Rig> {
         html_unavailable: None,
         pictures: None,
         render,
+        titles_folder: None,
+        titles: std::collections::HashMap::new(),
+        title_files: Vec::new(),
         project_path: None,
         project_modified: false,
         project_recent: Vec::new(),
@@ -217,6 +224,7 @@ fn harness_on(state: State, render: bool) -> Harness<'static, Rig> {
                     capture_mode: &no_mode,
                     output_activity: &activity,
                     record_folder: Some(std::path::Path::new("/home/op/Vidéos")),
+                    titles_folder: rig.titles_folder.as_deref(),
                     audio_sources: &rig.audio_sources,
                     audio_sinks: &rig.audio_sinks,
                     headphones: rig.headphones.as_ref(),
@@ -249,6 +257,7 @@ fn harness_on(state: State, render: bool) -> Harness<'static, Rig> {
                     guest_settings: &rig.guest_settings,
                     guest_host: rig.guest_settings.link_host().unwrap_or("192.0.2.10"),
                 },
+                titles: vma_ui::TitleLayouts(&|input| rig.titles.get(&input).cloned()),
             };
             rig.api_requests.extend(rig.switcher.take_api_request());
             rig.guest_requests.extend(rig.switcher.take_guest_request());
@@ -258,6 +267,8 @@ fn harness_on(state: State, render: bool) -> Harness<'static, Rig> {
             rig.project_requests
                 .extend(rig.switcher.take_project_request());
             rig.files.extend(rig.switcher.take_file_request());
+            rig.title_files
+                .extend(rig.switcher.take_title_file_request());
             rig.folders.extend(rig.switcher.take_folder_request());
             rig.replay_folders
                 .extend(rig.switcher.take_replay_folder_request());
@@ -3447,4 +3458,174 @@ fn shortcuts_are_exported_and_imported() {
             .is_some()
     );
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// « Ajouter → Titre »: VMA's templates, then those of the operator's folder.
+#[test]
+fn titles_are_added_from_the_menu() {
+    let folder = std::env::temp_dir().join(format!("vma-ui-titres-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("score.json"), "{}").unwrap();
+    std::fs::write(folder.join("notes.txt"), "").unwrap();
+    let mut h = harness(state());
+    h.state_mut().titles_folder = Some(folder.clone());
+    h.run();
+    h.get_by_label("Ajouter un input").click();
+    h.run();
+    h.get_by_label("Titre").hover();
+    h.run();
+    assert!(h.query_by_label("Bandeau défilant").is_some());
+    assert!(h.query_by_label("notes").is_none(), "JSON files only");
+    h.get_by_label("Bandeau").click();
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [Command::AddInput {
+            spec: InputSpec::Title {
+                template: vma_engine::TitleTemplate::Builtin("bandeau".into()),
+            },
+            name: None
+        }]
+    );
+    h.get_by_label("Ajouter un input").click();
+    h.run();
+    h.get_by_label("Titre").hover();
+    h.run();
+    h.get_by_label("score").click();
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [Command::AddInput {
+            spec: InputSpec::Title {
+                template: vma_engine::TitleTemplate::File(folder.join("score.json")),
+            },
+            name: None
+        }]
+    );
+}
+
+/// A title's settings: what could not be drawn, its fields typed live or sent together,
+/// its presets, its clock, its entry.
+#[test]
+fn a_title_is_edited_in_its_settings() {
+    use vma_titles::template::{FieldKind, FieldSpec};
+    let mut state = state();
+    state
+        .apply(&Command::AddInput {
+            spec: InputSpec::Title {
+                template: vma_engine::TitleTemplate::Builtin("bandeau".into()),
+            },
+            name: None,
+        })
+        .unwrap();
+    let title = state.inputs.last().unwrap().id;
+    let mut h = harness(state);
+    let field = |name: &str, kind, default: &str| FieldSpec {
+        name: name.into(),
+        kind,
+        default: default.into(),
+    };
+    h.state_mut().titles.insert(
+        title,
+        std::sync::Arc::new(vma_engine::TitleLayout {
+            name: "Bandeau".into(),
+            fields: vec![
+                field("Nom", FieldKind::Text, "Prénom Nom"),
+                field("Fonction", FieldKind::Text, "Fonction"),
+                field("Couleur", FieldKind::Colour, "#C81E2D"),
+                field("Logo", FieldKind::Image, ""),
+            ],
+            clocks: vec![0],
+            problems: vec!["couleur illisible : \"rouge\"".into()],
+            ..Default::default()
+        }),
+    );
+    h.run();
+    h.get_all_by_label("5 Bandeau").last().unwrap().click();
+    h.step();
+    h.get_all_by_label("5 Bandeau").last().unwrap().click();
+    h.run();
+    assert!(h.query_by_label("Réglages de l'input 5").is_some());
+    assert!(
+        h.query_by_label("Non dessiné : couleur illisible : \"rouge\"")
+            .is_some()
+    );
+    // Live: each keystroke goes on air.
+    // The input's own name comes first: the field is the last « Nom ».
+    h.get_all_by_role_and_label(Role::TextInput, "Nom")
+        .last()
+        .unwrap()
+        .focus();
+    h.run();
+    h.get_all_by_role_and_label(Role::TextInput, "Nom")
+        .last()
+        .unwrap()
+        .type_text(" Z");
+    h.run();
+    let sent = h.state().sent();
+    assert!(
+        sent.contains(&Command::SetTitleFields {
+            input: title,
+            fields: vec![("Nom".into(), "Prénom Nom Z".into())],
+        }),
+        "{sent:?}"
+    );
+    // Not live: nothing until « Mettre à jour ».
+    h.get_by_label("En direct").click();
+    h.run();
+    h.get_by_role_and_label(Role::TextInput, "Fonction").focus();
+    h.run();
+    h.get_by_role_and_label(Role::TextInput, "Fonction")
+        .type_text("naire");
+    h.run();
+    assert!(h.state().sent().is_empty());
+    h.get_by_label("Mettre à jour").click();
+    h.run();
+    let sent = h.state().sent();
+    assert!(
+        sent.iter()
+            .any(|c| matches!(c, Command::SetTitleFields { fields, .. }
+            if fields.contains(&("Fonction".into(), "Fonctionnaire".into())))),
+        "{sent:?}"
+    );
+    h.get_by_label("Nouveau préréglage").click();
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [Command::SaveTitlePreset {
+            input: title,
+            name: String::new(),
+            index: None
+        }]
+    );
+    h.get_by_label("Démarrer").click();
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [Command::TitleClock {
+            input: title,
+            clock: 0,
+            action: vma_engine::ClockAction::Toggle,
+            at_ns: None
+        }]
+    );
+    h.get_by_label("Entrée").click();
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [Command::TitleAnimate {
+            input: title,
+            motion: vma_engine::TitleMotion::In,
+            at_ns: None
+        }]
+    );
+    h.get_by_label("Choisir…").click();
+    h.run();
+    assert_eq!(
+        h.state().title_files,
+        [vma_ui::TitleFile::Image {
+            input: title,
+            field: "Logo".into()
+        }]
+    );
 }
