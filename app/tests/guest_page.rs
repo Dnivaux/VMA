@@ -1,6 +1,7 @@
 //! The guest's page with a real browser (ADR 0019, step 7B.5): a headless Chromium (fake
 //! camera and microphone, VMA's self-signed certificate accepted as a guest would) opens the
-//! link and joins: the guest input goes live and its return is received.
+//! link and joins: the guest input goes live, and the page shows its return (pictures
+//! decoded by the browser, read through the DevTools protocol).
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -102,6 +103,7 @@ fn a_browser_guest_joins_and_receives_the_show() {
                 "--ignore-certificate-errors",
                 "--autoplay-policy=no-user-gesture-required",
                 "--no-first-run",
+                "--remote-debugging-port=0",
                 &format!("--user-data-dir={}", dir.join("browser").display()),
                 &url,
             ])
@@ -136,9 +138,126 @@ fn a_browser_guest_joins_and_receives_the_show() {
         guest().1
     );
     assert!(doors.get_return(id).unwrap().is_live());
+    // The page shows the return: the browser decodes its pictures (the server's side alone
+    // missed a return the browser did not show, 2026-12-02).
+    let mut page = DevTools::open(&dir.join("browser"));
+    let mut show = || page.evaluate(SHOW);
+    let first = show();
+    std::thread::sleep(Duration::from_secs(2));
+    let then = show();
+    eprintln!("show: {first} then {then}");
+    assert_eq!(then["hidden"], false, "{then}");
+    assert_eq!(
+        (then["width"].as_u64(), then["height"].as_u64()),
+        (Some(1280), Some(720)),
+        "{then}"
+    );
+    let decoded = then["frames"].as_u64().unwrap() - first["frames"].as_u64().unwrap();
+    assert!(
+        decoded >= 50,
+        "{decoded} pictures decoded in 2 s: {first} then {then}"
+    );
     drop(browser);
     drop(api);
     drop(engine);
     drop(io);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// What the page's « L'émission » player shows.
+const SHOW: &str = "(() => { const v = document.getElementById('show'); \
+    const q = v.getVideoPlaybackQuality(); \
+    return { hidden: document.getElementById('show-box').hidden, width: v.videoWidth, \
+    height: v.videoHeight, frames: q.totalVideoFrames, dropped: q.droppedVideoFrames, \
+    paused: v.paused }; })()";
+
+/// The page of a Chromium started with `--remote-debugging-port=0`, through the DevTools
+/// protocol (its port is in `DevToolsActivePort`, in the profile's folder).
+struct DevTools {
+    socket: tungstenite::WebSocket<std::net::TcpStream>,
+    next: u64,
+}
+
+impl DevTools {
+    fn open(profile: &std::path::Path) -> Self {
+        use std::io::{Read, Write};
+        let file = profile.join("DevToolsActivePort");
+        let port: u16 = std::fs::read_to_string(&file)
+            .unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+            .lines()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let mut http = std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        http.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        write!(
+            http,
+            "GET /json/list HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        // Read up to the announced length: Chromium keeps the connection open.
+        let mut reply = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let body = loop {
+            let n = http.read(&mut chunk).unwrap();
+            assert!(
+                n > 0,
+                "DevTools on {port}: {:?}",
+                String::from_utf8_lossy(&reply)
+            );
+            reply.extend_from_slice(&chunk[..n]);
+            let text = String::from_utf8_lossy(&reply);
+            let Some((head, body)) = text.split_once("\r\n\r\n") else {
+                continue;
+            };
+            let length: usize = head
+                .lines()
+                .find_map(|l| {
+                    let (name, value) = l.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse().ok())?
+                })
+                .unwrap_or_else(|| panic!("no length: {head}"));
+            if body.len() >= length {
+                break body.to_owned();
+            }
+        };
+        let targets: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let page = targets
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["type"] == "page" && t["url"].as_str().unwrap().contains("/invite/"))
+            .unwrap_or_else(|| panic!("no guest page: {targets}"));
+        let url = page["webSocketDebuggerUrl"].as_str().unwrap();
+        let stream = std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let (socket, _) = tungstenite::client(url, stream).unwrap();
+        Self { socket, next: 1 }
+    }
+
+    /// The value of a JavaScript expression in the page (by value: JSON).
+    fn evaluate(&mut self, expression: &str) -> serde_json::Value {
+        let id = self.next;
+        self.next += 1;
+        let call = serde_json::json!({
+            "id": id,
+            "method": "Runtime.evaluate",
+            "params": { "expression": expression, "returnByValue": true },
+        });
+        self.socket.send(call.to_string().into()).unwrap();
+        loop {
+            let message = self.socket.read().unwrap();
+            let Ok(text) = message.to_text() else {
+                continue;
+            };
+            let reply: serde_json::Value = serde_json::from_str(text).unwrap();
+            if reply["id"] == id {
+                return reply["result"]["result"]["value"].clone();
+            }
+        }
+    }
 }

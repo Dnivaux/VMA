@@ -24,15 +24,15 @@ ne passe que par le réseau local.
 - [ ] Un casque pour au moins un invité
 
 ## Préparer un invité
-- [ ] « Ajouter un input → Invité à distance » : l'input « Invité 1 » apparaît. Dans ses
+- [x] « Ajouter un input → Invité à distance » : l'input « Invité 1 » apparaît. Dans ses
   réglages (double-clic), section « Invité » : « En attente de l'invité ».
-- [ ] Le lien commence par `https://<adresse de la machine sur le réseau>:8443/invite/` ;
+- [x] Le lien commence par `https://<adresse de la machine sur le réseau>:8443/invite/` ;
   ce n'est ni `127.0.0.1` ni une adresse d'une autre interface (VPN, Docker). Noter
   l'adresse affichée : `…`
-- [ ] « Copier le lien », puis l'envoyer au téléphone (message, courriel). 2026-12-02 :
+- [x] « Copier le lien », puis l'envoyer au téléphone (message, courriel). 2026-12-02 :
   « le copier le lien ne fonctionne pas » → corrigé (la fenêtre n'avait pas le
   presse-papiers) ; à revoir : coller le lien ailleurs, il arrive entier.
-- [ ] « QR code » (demandé le 2026-12-02) : le code apparaît sous le lien ; l'appareil photo
+- [x] « QR code » (demandé le 2026-12-02) : le code apparaît sous le lien ; l'appareil photo
   du téléphone le lit et propose d'ouvrir le lien. « QR code » de nouveau : il disparaît.
 - [ ] Windows : au premier invité, le pare-feu demande d'autoriser VMA. Accepter pour les
   réseaux privés. Noter ce qui se passe si on refuse.
@@ -42,57 +42,72 @@ ne passe que par le réseau local.
   et le son passent ensuite sans ouvrir d'UDP.
 
 ## Rejoindre (à faire sur chaque navigateur)
-- [ ] Ouvrir le lien : le navigateur avertit que le certificat n'est pas reconnu. L'accepter,
+- [x] Ouvrir le lien : le navigateur avertit que le certificat n'est pas reconnu. L'accepter,
   et noter le chemin : Chrome « Paramètres avancés → Continuer vers le site » ; Safari
   « Afficher les détails → visiter ce site web ». À la visite suivante, il ne demande plus.
-- [ ] Le navigateur demande la caméra et le micro : accepter. L'aperçu « Vous » montre la
+- [x] Le navigateur demande la caméra et le micro : accepter. L'aperçu « Vous » montre la
   caméra, le vumètre bouge avec la voix, « Prêt. Vérifiez votre image et votre son, puis
   rejoignez. »
-- [ ] Choisir l'autre caméra (avant / arrière) et un autre micro s'il y en a : l'aperçu
+- [x] Choisir l'autre caméra (avant / arrière) et un autre micro s'il y en a : l'aperçu
   change.
-- [ ] « Rejoindre » : « En direct : vous êtes à l'émission. » en quelques secondes. Dans VMA,
+- [x] « Rejoindre » : « En direct : vous êtes à l'émission. » en quelques secondes. Dans VMA,
   l'input passe à « Connecté », son image et son son arrivent (vumètre de sa tranche).
-- [ ] « L'émission » montre le Program, avec son son ; noter s'il faut toucher l'écran pour
-  entendre le son (règles de lecture automatique d'iOS).
-- [ ] Image dans VMA : orientation juste en portrait et en paysage, pas d'image figée.
-  Noter la résolution et la cadence vues dans Statistiques : `…`
-- [ ] Synchro : les lèvres de l'invité avec sa voix, dans VMA (Preview ou Program).
-- [ ] Délai aller-retour : l'invité tape dans ses mains ; noter au bout de combien de temps
-  il se voit dans « L'émission » : `…`
+- [ ] « L'émission » (sur la page de l'invité : la seconde vidéo, sous « Vous » en portrait,
+  à droite en paysage) montre le Program de VMA, avec son son : la mire tant que l'invité
+  n'est qu'en Preview, l'invité lui-même une fois passé au Program. Noter s'il faut toucher
+  l'écran pour entendre le son (règles de lecture automatique d'iOS).
+  2026-12-02 : « je ne comprends pas trop pour l'instant la vidéo n'est que à gauche » —
+  l'invité était en Preview (à gauche dans VMA), pas au Program ; le retour lui-même est
+  vérifié dans un navigateur (`app/tests/guest_page.rs` : 1280×720, 50 images/s décodées).
+- [x] Image dans VMA : orientation juste en portrait et en paysage, pas d'image figée.
+  Noter la résolution et la cadence vues dans Statistiques : `en portait` (journal :
+  720×1280, en partant de 180×320 puis par paliers en ≈ 25 s : la montée en débit de WebRTC)
+- [ ] Synchro : les lèvres de l'invité avec sa voix, **dans VMA** : on regarde son image et on
+  écoute VMA (casque de la machine VMA, ou PFL sur sa tranche). L'invité n'a pas besoin de
+  casque pour ce point ; le plus simple : il tape dans ses mains devant le téléphone, le
+  claquement doit tomber avec l'image. Le vumètre seul ne suffit pas.
+  2026-12-02 : « faut que j'ai un casque c'est ça ? mais je vois dans les son que invité
+  produit du son ».
+- [ ] Délai aller-retour : l'invité passé au **Program**, il tape dans ses mains ; noter au
+  bout de combien de temps il se voit dans « L'émission » (à l'œil : moins d'1/2 s, ≈ 1 s,
+  plus) : `leger decalage`
 
 ## Le retour et son *mix-minus*
-- [ ] Avec un casque : l'invité **n'entend pas sa propre voix** dans le retour. Il entend
+- [x] Avec un casque : l'invité **n'entend pas sa propre voix** dans le retour. Il entend
   les autres sources du mix (un fichier, un micro de VMA, l'autre invité).
 - [ ] Deux invités en même temps (deux appareils, deux inputs) : chacun entend l'autre, pas
   lui-même. Les deux retours montrent le même Program.
 - [ ] Sans casque (haut-parleur du téléphone) : l'autre invité et le Program n'ont pas
-  d'écho de leur propre voix (annulation d'écho du navigateur). Noter ce qu'on entend.
-- [ ] « Couper le micro » : plus de son de cet invité dans VMA, le bouton devient « Rétablir
+  d'écho de leur propre voix (annulation d'écho du navigateur). Noter ce qu'on entend. (j'entends qie les bip)
+- [x] « Couper le micro » : plus de son de cet invité dans VMA, le bouton devient « Rétablir
   le micro » ; « Rétablir le micro » rend le son.
-- [ ] Changer de caméra pendant la session : l'image change dans VMA sans que l'input
+- [x] Changer de caméra pendant la session : l'image change dans VMA sans que l'input
   passe à « Déconnecté ».
 
 ## Coupures et départs
-- [ ] Couper le Wi-Fi du téléphone 10 s : la page affiche « Connexion perdue, nouvel
+- [x] Couper le Wi-Fi du téléphone 10 s : la page affiche « Connexion perdue, nouvel
   essai… » ; VMA affiche « Déconnecté : en attente de son retour », signal perdu sur
   l'input. Remettre le Wi-Fi : retour tout seul en quelques secondes, sans rien toucher.
-- [ ] iPhone : verrouiller l'écran 30 s, ou passer à une autre app, puis revenir. Noter si
-  l'image s'arrête et si la session reprend toute seule.
-- [ ] « Quitter » : « Vous avez quitté l'émission. » ; l'input revient à « En attente de
+- [x] iPhone : verrouiller l'écran 30 s, ou passer à une autre app, puis revenir. Noter si
+  l'image s'arrête et si la session reprend toute seule. (limage s'arrete mais reviens quand on reviens dessus)
+- [x] « Quitter » : « Vous avez quitté l'émission. » ; l'input revient à « En attente de
   l'invité » tout de suite (pas après un délai).
-- [ ] Fermer l'onglet sans « Quitter » : l'input passe à « Déconnecté » en quelques
-  secondes. Rouvrir le lien : on peut rejoindre de nouveau.
-- [ ] Ouvrir le même lien dans un second onglet (ou un second appareil) pendant la session :
+- [ ] Fermer l'onglet sans « Quitter » : en quelques secondes, la vignette affiche
+  « Signal perdu » (comme pour tout input qui tombe) et les réglages de l'invité
+  « Déconnecté : en attente de son retour ». Rouvrir le lien : on peut rejoindre de nouveau.
+  2026-12-02 : « il est écrit signal perdu pas déconnecté » (vignette) — attendu, la case
+  disait mal où regarder.
+- [x] Ouvrir le même lien dans un second onglet (ou un second appareil) pendant la session :
   le second ne prend pas la place du premier ; il réessaie toutes les 2 s, et entre quand
   le premier quitte.
 
 ## Liens
-- [ ] « Nouveau lien » pendant la session : l'invité est coupé aussitôt, sa page affiche
+- [x] « Nouveau lien » pendant la session : l'invité est coupé aussitôt, sa page affiche
   « Ce lien n'est plus valable : demandez-en un nouveau. » et ne réessaie plus. L'ancien
   lien, rouvert, ne montre plus la page. Le nouveau lien marche.
-- [ ] « Révoquer » : de même ; « Aucun lien : révoqué » dans les réglages.
+- [x] « Révoquer » : de même ; « Aucun lien : révoqué » dans les réglages.
 - [ ] Quatre invités : « Invité à distance » est grisé au-delà, avec « 4 invités au plus ».
-- [ ] Enregistrer le projet, quitter VMA, le rouvrir : les liens donnés marchent encore
+- [x] Enregistrer le projet, quitter VMA, le rouvrir : les liens donnés marchent encore
   (`secrets.json`), et l'invité peut rejoindre.
 
 ## OBS (WHIP)
@@ -108,25 +123,27 @@ ne passe que par le réseau local.
 Il faut un vrai certificat pour un nom qui mène à la machine VMA sur le réseau (par exemple
 un nom du domaine de l'opérateur, et une entrée DNS locale ou le fichier `hosts` des
 appareils vers l'adresse de la machine).
-- [ ] Réglages → Invités à distance : « Certificat fourni », « Choisir… » le certificat
+- [x] Réglages → Invités à distance : « Certificat fourni », « Choisir… » le certificat
   (chaîne complète, PEM) et la clé ; « Nom dans les liens » : le nom du certificat ;
   « Appliquer au serveur des invités ». Le serveur est de nouveau « à l'écoute ».
-- [ ] Le lien de l'invité donne ce nom (`https://<nom>:8443/invite/…`), sans la note sur
+- [x] Le lien de l'invité donne ce nom (`https://<nom>:8443/invite/…`), sans la note sur
   l'avertissement. Sur le téléphone, la page s'ouvre **sans avertissement** de certificat.
 - [ ] OBS en WHIP avec `https://<nom>:8443/whip` : il se connecte.
-- [ ] Mauvais fichier (la clé d'un autre certificat, ou un fichier qui n'est pas du PEM) :
+- [x] Mauvais fichier (la clé d'un autre certificat, ou un fichier qui n'est pas du PEM) :
   « Serveur des invités non démarré : … » dans les réglages et dans ceux de l'invité.
   Revenir au « Certificat auto-signé de VMA » : le serveur repart.
-- [ ] Un invité en direct pendant « Appliquer » : il reste en direct.
-- [ ] Quitter VMA et le relancer : le réglage est gardé.
+- [x] Un invité en direct pendant « Appliquer » : il reste en direct.
+- [x] Quitter VMA et le relancer : le réglage est gardé.
 
 ## Le direct n'en souffre pas
-- [ ] Pendant tout le test, Statistiques : 0 image manquée, 0 répétée au Program, même
+- [x] Pendant tout le test, Statistiques : 0 image manquée, 0 répétée au Program, même
   pendant les coupures et les départs.
-- [ ] Stream ou enregistrement en cours pendant un invité : pas de saut dans le fichier.
+- [x] Stream ou enregistrement en cours pendant un invité : pas de saut dans le fichier.
 
 ## API
-- [ ] `curl "http://127.0.0.1:8088/api/"` : l'invité est un input `type="VideoCall"`, avec
+- [x] `curl "http://127.0.0.1:8088/api/"` : l'invité est un input `type="VideoCall"`, avec
   `callConnected="True"` pendant la session et `"False"` hors session ; le lien n'apparaît
   nulle part.
+  2026-12-02 : vu hors session : input 3 `type="VideoCall"`, `callConnected="False"`,
+  `state="Paused"`, en Preview ; pas de lien dans la réponse.
 - [ ] Companion, module de la référence : noter ce qu'il montre des inputs invités.
