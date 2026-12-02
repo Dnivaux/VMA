@@ -23,6 +23,8 @@ pub const MAX_VALUE_BYTES: usize = 4096;
 pub const MAX_GROUPS: usize = 16;
 /// Clocks a template may show.
 pub const MAX_CLOCKS: u8 = 32;
+/// Tickers of a template.
+pub const MAX_TICKERS: usize = 4;
 
 /// The prefixes of the show's data a value may name: `{home.name}`, `{match.period}`…
 pub const DATA_PREFIXES: [&str; 6] = ["home", "away", "match", "team", "player", "data"];
@@ -90,6 +92,7 @@ pub enum Element {
     Text(TextElement),
     Image(ImageElement),
     Clock(ClockElement),
+    Ticker(TickerElement),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -256,6 +259,47 @@ pub struct ClockElement {
     pub group: String,
 }
 
+/// A text scrolling from right to left in its box, over and over (a news ticker): laid out
+/// once, moved by the shader.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TickerElement {
+    #[serde(rename = "box")]
+    pub area: [f32; 4],
+    /// Its text; lines are joined by `separator`.
+    pub value: String,
+    #[serde(default)]
+    pub font: String,
+    pub size: f32,
+    #[serde(default = "white")]
+    pub colour: String,
+    /// Canvas pixels per second.
+    #[serde(default = "ticker_speed")]
+    pub speed: f32,
+    /// Canvas pixels between the end of the text and its next start.
+    #[serde(default = "ticker_gap")]
+    pub gap: f32,
+    /// Between two lines of the text.
+    #[serde(default = "ticker_separator")]
+    pub separator: String,
+    #[serde(default)]
+    pub uppercase: bool,
+    #[serde(default)]
+    pub group: String,
+}
+
+fn ticker_speed() -> f32 {
+    150.0
+}
+
+fn ticker_gap() -> f32 {
+    160.0
+}
+
+fn ticker_separator() -> String {
+    "   •   ".to_owned()
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Animations {
@@ -341,6 +385,7 @@ impl Template {
             self.check_value(&f.default, &format!("field {}", f.name), false)?;
         }
         let mut groups = vec![String::new()];
+        let mut tickers = 0;
         for (n, e) in self.elements.iter().enumerate() {
             let what = format!("element {}", n + 1);
             let (area, group) = match e {
@@ -354,6 +399,7 @@ impl Template {
                 Element::Text(t) => {
                     self.check_value(&t.value, &what, true)?;
                     self.check_value(&t.colour, &what, true)?;
+                    self.check_value(&t.font, &what, true)?;
                     if !(t.size > 0.0 && t.size <= 1000.0) {
                         return invalid(format!("{what}: size {}", t.size));
                     }
@@ -371,7 +417,30 @@ impl Template {
                         return invalid(format!("{what}: size {}", c.size));
                     }
                     self.check_value(&c.colour, &what, true)?;
+                    self.check_value(&c.font, &what, true)?;
                     (c.area, &c.group)
+                }
+                Element::Ticker(t) => {
+                    tickers += 1;
+                    if tickers > MAX_TICKERS {
+                        return invalid(format!("more than {MAX_TICKERS} tickers"));
+                    }
+                    for v in [&t.value, &t.colour, &t.font, &t.separator] {
+                        self.check_value(v, &what, true)?;
+                    }
+                    if !(t.size > 0.0 && t.size <= 1000.0) {
+                        return invalid(format!("{what}: size {}", t.size));
+                    }
+                    if !(t.speed > 0.0 && t.speed <= 5000.0) {
+                        return invalid(format!(
+                            "{what}: speed {} (above 0, at most 5000)",
+                            t.speed
+                        ));
+                    }
+                    if !(t.gap >= 0.0 && t.gap <= 10_000.0) {
+                        return invalid(format!("{what}: gap {}", t.gap));
+                    }
+                    (t.area, &t.group)
                 }
             };
             if area.iter().any(|v| !v.is_finite()) || area[2] < 0.0 || area[3] < 0.0 {
@@ -430,6 +499,7 @@ impl Template {
                 Element::Text(t) => &t.group,
                 Element::Image(i) => &i.group,
                 Element::Clock(c) => &c.group,
+                Element::Ticker(t) => &t.group,
             };
             if !groups.contains(&g.as_str()) {
                 groups.push(g);

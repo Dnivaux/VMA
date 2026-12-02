@@ -181,6 +181,7 @@ impl State {
                             })
                             .collect(),
                         animation: None,
+                        ticker_since_ns: None,
                     }),
                 })
                 .collect(),

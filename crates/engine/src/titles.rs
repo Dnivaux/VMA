@@ -21,13 +21,13 @@ use std::time::SystemTime;
 
 use arc_swap::ArcSwap;
 use crossbeam_channel::{Receiver, Sender, TrySendError};
-use vma_compositor::title::{GroupUniform, TITLE_CLOCKS, TitleFrame};
+use vma_compositor::title::{GroupUniform, TITLE_CLOCKS, TITLE_TICKERS, TitleFrame};
 use vma_compositor::{TitleLayer, TitleRenderer};
 use vma_core::Resolution;
 use vma_titles::template::MAX_GROUPS;
 use vma_titles::{
-    AnimationPlan, Atlas, Atlases, DigitSet, Fonts, ImageAtlas, NoData, Phase, Template, Values,
-    group_states,
+    AnimationPlan, Atlas, Atlases, DigitSet, Fonts, ImageAtlas, NoData, Phase, Template, Ticker,
+    Values, group_states,
 };
 
 use crate::title::{ClockState, TitleAnimation, TitleMotion, TitleState, TitleTemplate};
@@ -43,6 +43,7 @@ pub struct Prepared {
     pub plan: AnimationPlan,
     /// Canvas pixels to layer pixels.
     pub scale: [f32; 2],
+    pub tickers: Vec<Ticker>,
     /// What could not be drawn (the template unreadable, a colour, an image): logged; shown
     /// in the title's settings from step 6.
     #[allow(dead_code, reason = "shown by the title's settings (8A step 6)")]
@@ -54,12 +55,14 @@ pub struct Prepared {
 pub struct TitleTiming {
     pub clocks: [ClockState; TITLE_CLOCKS],
     pub animation: Option<TitleAnimation>,
+    pub ticker_since_ns: Option<u64>,
 }
 
 impl TitleTiming {
     fn of(state: &TitleState) -> Self {
         let mut timing = Self {
             animation: state.animation,
+            ticker_since_ns: state.ticker_since_ns,
             ..Self::default()
         };
         for (n, c) in &state.clocks {
@@ -101,6 +104,10 @@ impl TitleSlot {
         }
         for (n, clock) in timing.clocks.iter().enumerate() {
             frame.set_clock(n, clock.value_ms(at_ns));
+        }
+        let elapsed = at_ns.saturating_sub(timing.ticker_since_ns.unwrap_or(0));
+        for (n, t) in prepared.tickers.iter().enumerate().take(TITLE_TICKERS) {
+            frame.set_ticker(n, t.area, t.shift(elapsed));
         }
         let phase = match timing.animation {
             None => Phase::Shown,
@@ -291,6 +298,7 @@ impl LayoutWorker {
             digit_sets: built.digit_sets,
             plan: AnimationPlan::new(&template),
             scale: [w as f32 / template.canvas[0], h as f32 / template.canvas[1]],
+            tickers: built.tickers,
             problems: built.problems,
         }));
         true

@@ -1,0 +1,16 @@
+{
+  "format": "vma-titre",
+  "version": 1,
+  "name": "Logo d'angle",
+  "category": "general",
+  "fields": [
+    {"name": "Logo", "kind": "image", "default": ""}
+  ],
+  "elements": [
+    {"image": {"box": [1644, 54, 180, 180], "value": "{Logo}", "group": "logo"}}
+  ],
+  "animations": {
+    "in": [{"group": "logo", "kind": "fade", "ms": 400}],
+    "out": [{"group": "logo", "kind": "fade", "ms": 400}]
+  }
+}

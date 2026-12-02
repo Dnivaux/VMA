@@ -37,6 +37,10 @@ pub struct TitleState {
     /// The last animation asked for (`TitleAnimate`), with its start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub animation: Option<TitleAnimation>,
+    /// Since when its tickers scroll (stream clock): its last entry animation; `None`: from
+    /// the start of the stream clock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticker_since_ns: Option<u64>,
 }
 
 /// A clock: counts down (to zero, where it stays) or up from `base_ms`.

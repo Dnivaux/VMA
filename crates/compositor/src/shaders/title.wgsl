@@ -3,6 +3,8 @@
 // fragment, gradient, outline), glyph (coverage atlas × colour), image (RGBA atlas), clock
 // digit (the digit chosen here from the clock's value: nothing is prepared per picture).
 // Each instance belongs to a group whose animation (opacity, offset, wipe) the uniforms give.
+// A glyph of a ticker (ids.z = ticker + 1) is moved left by its ticker's shift and clipped
+// to its box.
 
 struct Group {
     // opacity, offset x, offset y (pixels), wipe progress (1: whole)
@@ -23,6 +25,10 @@ struct Frame {
     digit_uv: array<vec4<f32>, 48>,
     // left, top bearing (pixels), advance, unused
     digit_bearing: array<vec4<f32>, 48>,
+    // 4 tickers: the box their glyphs show in
+    ticker_box: array<vec4<f32>, 4>,
+    // how far left each ticker's glyphs go (pixels)
+    ticker_shift: vec4<f32>,
 }
 
 struct Instance {
@@ -35,7 +41,8 @@ struct Instance {
     colour2: vec4<f32>,
     // rectangle: radius, outline width, gradient (0 none, 1 down, 2 right), unused
     params: vec4<f32>,
-    // kind (0 rect, 1 glyph, 2 image, 3 clock digit), group, clock, digit (set << 8 | flags)
+    // kind (0 rect, 1 glyph, 2 image, 3 clock digit), group, clock (a glyph: its ticker + 1),
+    // digit (set << 8 | flags)
     ids: vec4<u32>,
 }
 
@@ -108,6 +115,9 @@ fn vs_main(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> 
             rect = vec4<f32>(rect.x + floor((rect.z - uv.z) * 0.5), rect.y - bearing.y, uv.z, uv.w);
         }
     }
+    if inst.ids.x == 1u && inst.ids.z > 0u {
+        rect.x = rect.x - frame.ticker_shift[min(inst.ids.z - 1u, 3u)];
+    }
     var corners = array<vec2<f32>, 6>(
         vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
         vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0),
@@ -147,6 +157,12 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
             default: { t = 1.0 - (in.still.y - bb.y) / max(bb.w, 1.0); }
         }
         if t > progress {
+            discard;
+        }
+    }
+    if inst.ids.x == 1u && inst.ids.z > 0u {
+        let tb = frame.ticker_box[min(inst.ids.z - 1u, 3u)];
+        if in.still.x < tb.x || in.still.x > tb.x + tb.z || in.still.y < tb.y || in.still.y > tb.y + tb.w {
             discard;
         }
     }

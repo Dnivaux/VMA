@@ -1,9 +1,16 @@
-//! The templates VMA comes with (ADR 0021 § 2), in the binary: name → JSON. Phase 8A step 5
-//! adds the general ones, 8B the sport ones.
+//! The templates VMA comes with (ADR 0021 § 2), in the binary: name → JSON. The general
+//! ones (Phase 8A step 5): lower third, title, clock, ticker, place and date, corner logo;
+//! the sport ones come with 8B.
 
 /// Names and JSON of the templates in the binary.
-pub const BUILTIN_TEMPLATES: [(&str, &str); 1] =
-    [("bandeau", include_str!("../templates/bandeau.json"))];
+pub const BUILTIN_TEMPLATES: [(&str, &str); 6] = [
+    ("bandeau", include_str!("../templates/bandeau.json")),
+    ("titre", include_str!("../templates/titre.json")),
+    ("chrono", include_str!("../templates/chrono.json")),
+    ("defilant", include_str!("../templates/defilant.json")),
+    ("lieu-date", include_str!("../templates/lieu-date.json")),
+    ("logo", include_str!("../templates/logo.json")),
+];
 
 /// The JSON of the template named `name` (any case).
 pub fn builtin(name: &str) -> Option<&'static str> {

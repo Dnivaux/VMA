@@ -1,0 +1,30 @@
+{
+  "format": "vma-titre",
+  "version": 1,
+  "name": "Titre",
+  "category": "general",
+  "fields": [
+    {"name": "Titre", "kind": "text", "default": "Titre"},
+    {"name": "SousTitre", "kind": "text", "default": "Sous-titre"},
+    {"name": "Couleur", "kind": "colour", "default": "#14161CE6"},
+    {"name": "Accent", "kind": "colour", "default": "#C81E2D"},
+    {"name": "CouleurTexte", "kind": "colour", "default": "#FFFFFF"},
+    {"name": "Police", "kind": "text", "default": "Barlow Bold"}
+  ],
+  "elements": [
+    {"rect": {"box": [360, 790, 1200, 150], "radius": 8, "fill": "{Couleur}", "group": "fond"}},
+    {"rect": {"box": [360, 932, 1200, 8], "fill": "{Accent}", "group": "fond"}},
+    {"text": {"box": [400, 798, 1120, 82], "value": "{Titre}", "font": "{Police}", "size": 62,
+              "colour": "{CouleurTexte}", "align": "center", "group": "texte"}},
+    {"text": {"box": [400, 874, 1120, 52], "value": "{SousTitre}", "font": "Barlow SemiBold",
+              "size": 32, "colour": "#D2D4DA", "align": "center", "group": "texte"}}
+  ],
+  "animations": {
+    "in": [
+      {"group": "fond", "kind": "fade", "ms": 250},
+      {"group": "fond", "kind": "slide", "from": "bottom", "ms": 300, "distance": 30},
+      {"group": "texte", "kind": "fade", "ms": 250, "delay_ms": 150}
+    ],
+    "out": [{"group": "*", "kind": "fade", "ms": 250}]
+  }
+}

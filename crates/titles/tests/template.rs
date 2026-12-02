@@ -309,3 +309,87 @@ fn groups_animate_in_and_out() {
             .all(|g| g.opacity == 0.0)
     );
 }
+
+/// A ticker: its text from the right edge of its box, copies every period, scrolled by the
+/// shader from a shift that repeats once the first copy has crossed the box.
+#[test]
+fn a_ticker_is_laid_out_once_and_repeats() {
+    let json = r##"{"format": "vma-titre", "version": 1, "name": "Défilant",
+      "fields": [{"name": "Texte", "kind": "text", "default": "Un\nDeux"}],
+      "elements": [{"ticker": {"box": [200, 1000, 1600, 60], "value": "{Texte}", "size": 34,
+                               "speed": 200, "gap": 100, "group": "t"}}]}"##;
+    let t = Template::parse(json).unwrap();
+    let fonts = Fonts::builtin();
+    let (mut glyphs, mut images) = (Atlas::new(), ImageAtlas::new());
+    let built = build(
+        &t,
+        &Values::default(),
+        &NoData,
+        &fonts,
+        Atlases {
+            glyphs: &mut glyphs,
+            images: &mut images,
+        },
+        960,
+        540,
+    )
+    .unwrap();
+    assert!(built.problems.is_empty(), "{:?}", built.problems);
+    let ticker = built.tickers[0];
+    // Half the canvas: box, speed and gap halved.
+    assert_eq!(ticker.area, [100.0, 500.0, 800.0, 30.0]);
+    assert_eq!(ticker.speed, 100.0);
+    let width =
+        vma_titles::advance(&fonts, fonts.find_or_default(""), "Un   •   Deux", 17.0).ceil();
+    assert_eq!(ticker.period, width + 50.0);
+    // Every glyph belongs to ticker 0 and starts at or right of the box's right edge.
+    assert!(!built.quads.is_empty());
+    assert!(built.quads.iter().all(|q| q.ids[2] == 1));
+    let first = built
+        .quads
+        .iter()
+        .map(|q| q.rect[0])
+        .fold(f32::MAX, f32::min);
+    assert!((900.0..905.0).contains(&first), "{first}");
+    // Enough copies to fill the box while the first leaves it.
+    let copies = (800.0 / ticker.period).ceil() as usize + 2;
+    assert_eq!(built.quads.len() % copies, 0);
+    // The shift: travelled distance until the box is crossed, then it repeats every period.
+    let s = 1_000_000_000u64;
+    assert_eq!(ticker.shift(0), 0.0);
+    assert_eq!(ticker.shift(s), 100.0);
+    assert_eq!(ticker.shift(8 * s), 800.0);
+    let period_ns = (f64::from(ticker.period) / 100.0 * 1e9) as u64;
+    assert!((ticker.shift(8 * s + period_ns) - 800.0).abs() < 0.01);
+    assert!((ticker.shift(8 * s + period_ns / 2) - (800.0 + ticker.period / 2.0)).abs() < 0.01);
+}
+
+#[test]
+fn a_ticker_is_checked() {
+    let ticker = |extra: &str| {
+        format!(
+            r##"{{"format": "vma-titre", "version": 1, "name": "x", "elements": [
+              {{"ticker": {{"box": [0, 0, 100, 40], "value": "a", "size": 20{extra}}}}}]}}"##
+        )
+    };
+    assert!(Template::parse(&ticker("")).is_ok());
+    for (extra, what) in [
+        (r#", "speed": 0"#, "speed"),
+        (r#", "gap": -1"#, "gap"),
+        (r#", "font": "{Police}""#, "unknown {Police}"),
+    ] {
+        match Template::parse(&ticker(extra)) {
+            Err(TemplateError::Invalid(m)) => assert!(m.contains(what), "{m}"),
+            other => panic!("{extra}: {other:?}"),
+        }
+    }
+    let one = r#"{"ticker": {"box": [0, 0, 100, 40], "value": "a", "size": 20}}"#;
+    let five = format!(
+        r#"{{"format": "vma-titre", "version": 1, "name": "x", "elements": [{}]}}"#,
+        [one; 5].join(",")
+    );
+    match Template::parse(&five) {
+        Err(TemplateError::Invalid(m)) => assert!(m.contains("tickers"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+}

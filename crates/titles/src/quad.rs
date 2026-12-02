@@ -48,7 +48,8 @@ pub struct TitleInstance {
     pub colour2: [f32; 4],
     /// Rectangle: radius, outline width, gradient (0 none, 1 down, 2 right).
     pub params: [f32; 4],
-    /// Kind, group, clock, digit (`set << 8 | role | flags`).
+    /// Kind, group, clock (a glyph: its ticker plus one, 0 for none), digit
+    /// (`set << 8 | role | flags`).
     pub ids: [u32; 4],
 }
 
@@ -75,6 +76,12 @@ impl TitleInstance {
             params: [0.0; 4],
             ids: [InstanceKind::Glyph as u32, group, 0, 0],
         }
+    }
+
+    /// This glyph scrolled by ticker `n` (0 to 3) and clipped to its box.
+    pub fn in_ticker(mut self, n: u32) -> Self {
+        self.ids[2] = n + 1;
+        self
     }
 
     /// A picture of the image atlas, `opacity` 0–1.

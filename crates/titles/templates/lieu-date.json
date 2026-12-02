@@ -1,0 +1,30 @@
+{
+  "format": "vma-titre",
+  "version": 1,
+  "name": "Lieu et date",
+  "category": "general",
+  "fields": [
+    {"name": "Lieu", "kind": "text", "default": "Lieu"},
+    {"name": "Date", "kind": "text", "default": "Date"},
+    {"name": "Couleur", "kind": "colour", "default": "#14161CCC"},
+    {"name": "Accent", "kind": "colour", "default": "#C81E2D"},
+    {"name": "CouleurTexte", "kind": "colour", "default": "#FFFFFF"},
+    {"name": "Police", "kind": "text", "default": "Barlow Condensed Bold"}
+  ],
+  "elements": [
+    {"rect": {"box": [96, 54, 720, 112], "radius": 6, "fill": "{Couleur}", "group": "fond"}},
+    {"rect": {"box": [96, 54, 10, 112], "fill": "{Accent}", "group": "fond"}},
+    {"text": {"box": [130, 58, 666, 60], "value": "{Lieu}", "font": "{Police}", "size": 48,
+              "colour": "{CouleurTexte}", "uppercase": true, "group": "texte"}},
+    {"text": {"box": [130, 116, 666, 42], "value": "{Date}", "font": "Barlow SemiBold",
+              "size": 30, "colour": "#D2D4DA", "group": "texte"}}
+  ],
+  "animations": {
+    "in": [
+      {"group": "fond", "kind": "wipe", "from": "left", "ms": 350},
+      {"group": "texte", "kind": "fade", "ms": 250, "delay_ms": 200},
+      {"group": "texte", "kind": "slide", "from": "left", "ms": 300, "delay_ms": 200, "distance": 30}
+    ],
+    "out": [{"group": "*", "kind": "fade", "ms": 250}]
+  }
+}

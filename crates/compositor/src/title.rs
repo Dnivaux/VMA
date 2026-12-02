@@ -30,6 +30,9 @@ pub const TITLE_CLOCKS: usize = 32;
 pub const DIGIT_SETS: usize = 4;
 pub const DIGITS_PER_SET: usize = 12;
 
+/// Tickers of a title (as `vma_titles::template::MAX_TICKERS`).
+pub const TITLE_TICKERS: usize = 4;
+
 pub use vma_titles::quad::{BLANK_LEADING_ZERO, DigitRole, InstanceKind, TitleInstance};
 
 /// The animation of a group at a picture (matches `Group` in `title.wgsl`).
@@ -74,6 +77,10 @@ pub struct TitleFrame {
     pub digit_uv: [[f32; 4]; DIGIT_SETS * DIGITS_PER_SET],
     /// Left and top bearing (pixels), advance.
     pub digit_bearing: [[f32; 4]; DIGIT_SETS * DIGITS_PER_SET],
+    /// Each ticker's box (x, y, w, h), where its glyphs show.
+    ticker_box: [[f32; 4]; TITLE_TICKERS],
+    /// How far left each ticker's glyphs go, in pixels.
+    ticker_shift: [f32; TITLE_TICKERS],
 }
 
 impl Default for TitleFrame {
@@ -93,6 +100,14 @@ impl TitleFrame {
             .and_then(|row| row.get_mut(n % 4))
         {
             *cell = ms;
+        }
+    }
+
+    /// Ticker `n`: its glyphs `shift` pixels to the left, shown inside `bbox`.
+    pub fn set_ticker(&mut self, n: usize, bbox: [f32; 4], shift: f32) {
+        if let (Some(b), Some(s)) = (self.ticker_box.get_mut(n), self.ticker_shift.get_mut(n)) {
+            *b = bbox;
+            *s = shift;
         }
     }
 

@@ -1,0 +1,29 @@
+{
+  "format": "vma-titre",
+  "version": 1,
+  "name": "Chrono",
+  "category": "general",
+  "fields": [
+    {"name": "Titre", "kind": "text", "default": "Temps restant"},
+    {"name": "Couleur", "kind": "colour", "default": "#14161CE6"},
+    {"name": "Accent", "kind": "colour", "default": "#FFB400"},
+    {"name": "CouleurTexte", "kind": "colour", "default": "#FFFFFF"}
+  ],
+  "elements": [
+    {"rect": {"box": [1484, 54, 340, 150], "radius": 10, "fill": "{Couleur}", "group": "fond"}},
+    {"rect": {"box": [1484, 196, 340, 8], "fill": "{Accent}", "group": "fond"}},
+    {"text": {"box": [1500, 62, 308, 38], "value": "{Titre}", "font": "Barlow SemiBold",
+              "size": 26, "colour": "{Accent}", "align": "center", "uppercase": true,
+              "group": "texte"}},
+    {"clock": {"box": [1484, 98, 340, 96], "clock": 0, "format": "mm:ss", "font": "Barlow Bold",
+               "size": 80, "colour": "{CouleurTexte}", "align": "center", "group": "texte"}}
+  ],
+  "animations": {
+    "in": [
+      {"group": "fond", "kind": "fade", "ms": 250},
+      {"group": "fond", "kind": "slide", "from": "right", "ms": 300, "distance": 60},
+      {"group": "texte", "kind": "fade", "ms": 250, "delay_ms": 150}
+    ],
+    "out": [{"group": "*", "kind": "fade", "ms": 250}]
+  }
+}

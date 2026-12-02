@@ -10,8 +10,8 @@ use crate::images::{ImageAtlas, ImageError};
 use crate::layout::{Align, BoxPx, Fit, TextStyle, VAlign, advance, layout};
 use crate::quad::{DigitRole, TitleInstance};
 use crate::template::{
-    ClockFormat, Data, Element, FitSpec, Gradient, HAlign, MAX_GROUPS, Template, VAlignSpec,
-    Values, parse_colour,
+    ClockFormat, Data, Element, FitSpec, Gradient, HAlign, MAX_GROUPS, MAX_TICKERS, Template,
+    TickerElement, VAlignSpec, Values, parse_colour,
 };
 
 /// Glyph sets of clocks a title may use (font and size).
@@ -27,6 +27,35 @@ pub struct DigitSet {
     key: (u16, u16),
 }
 
+/// Copies of a ticker's text laid out, at most (a short text in a wide box).
+const MAX_TICKER_COPIES: usize = 32;
+
+/// A ticker laid out: its text starts at the right edge of its box and goes left at `speed`;
+/// copies follow every `period` pixels. The render thread moves it by [`Ticker::shift`].
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Ticker {
+    /// Where it shows (x, y, w, h, pixels of the layer): the glyphs are clipped to it.
+    pub area: [f32; 4],
+    /// Pixels between two starts of the text (its width and the gap).
+    pub period: f32,
+    /// Pixels per second.
+    pub speed: f32,
+}
+
+impl Ticker {
+    /// How far left the text has gone `elapsed_ns` after it started, in pixels: the copies
+    /// laid out repeat every `period` once the first one has crossed the box.
+    pub fn shift(&self, elapsed_ns: u64) -> f32 {
+        let travelled = elapsed_ns as f64 / 1e9 * f64::from(self.speed);
+        let entry = f64::from(self.area[2]);
+        let period = f64::from(self.period);
+        if travelled < entry || period <= 0.0 {
+            return travelled as f32;
+        }
+        (entry + (travelled - entry) % period) as f32
+    }
+}
+
 /// A title laid out.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Built {
@@ -34,6 +63,8 @@ pub struct Built {
     /// x, y, w, h of each group (union of its elements' boxes).
     pub group_boxes: [[f32; 4]; MAX_GROUPS],
     pub digit_sets: Vec<DigitSet>,
+    /// The tickers, in the order of the template (a glyph's ticker is its place here).
+    pub tickers: Vec<Ticker>,
     /// What could not be drawn (a colour, an image), for the title's settings.
     pub problems: Vec<String>,
 }
@@ -79,6 +110,7 @@ pub fn build(
             Element::Text(t) => (scaled(t.area), group_of(&t.group)),
             Element::Image(i) => (scaled(i.area), group_of(&i.group)),
             Element::Clock(c) => (scaled(c.area), group_of(&c.group)),
+            Element::Ticker(t) => (scaled(t.area), group_of(&t.group)),
         };
         if let Some(slot) = boxes.get_mut(group as usize) {
             *slot = Some(match *slot {
@@ -119,7 +151,7 @@ pub fn build(
                     continue;
                 };
                 let style = TextStyle {
-                    font: fonts.find_or_default(&t.font),
+                    font: fonts.find_or_default(&fill(&t.font)),
                     size_px: t.size * sy,
                     align: align(t.align),
                     valign: match t.valign {
@@ -176,7 +208,7 @@ pub fn build(
                 let Some(colour) = colour(&c.colour, &mut built.problems) else {
                     continue;
                 };
-                let font = fonts.find_or_default(&c.font);
+                let font = fonts.find_or_default(&fill(&c.font));
                 let px = c.size * sy;
                 let Some(set) = digit_set(&mut built.digit_sets, fonts, glyphs, font, px)? else {
                     built
@@ -188,12 +220,129 @@ pub fn build(
                     &mut built, fonts, glyphs, font, px, set, c, area, colour, group,
                 )?;
             }
+            Element::Ticker(t) => {
+                let Some(colour) = colour(&t.colour, &mut built.problems) else {
+                    continue;
+                };
+                let text = fill(&t.value);
+                let separator = fill(&t.separator);
+                let font = fonts.find_or_default(&fill(&t.font));
+                ticker_quads(
+                    &mut built,
+                    fonts,
+                    glyphs,
+                    TickerText {
+                        element: t,
+                        text: &text,
+                        separator: &separator,
+                        font,
+                    },
+                    area,
+                    [sx, sy],
+                    colour,
+                    group,
+                )?;
+            }
         }
     }
     for (slot, b) in built.group_boxes.iter_mut().zip(boxes) {
         *slot = b.unwrap_or_default();
     }
     Ok(built)
+}
+
+/// A ticker's text, filled in.
+struct TickerText<'a> {
+    element: &'a TickerElement,
+    text: &'a str,
+    separator: &'a str,
+    font: FontId,
+}
+
+/// A ticker's glyphs: its text on one line from the right edge of `area`, then copies every
+/// period, enough to fill the box while the first ones leave it.
+#[allow(clippy::too_many_arguments)]
+fn ticker_quads(
+    built: &mut Built,
+    fonts: &Fonts,
+    glyphs: &mut Atlas,
+    ticker: TickerText<'_>,
+    area: [f32; 4],
+    scale: [f32; 2],
+    colour: [f32; 4],
+    group: u32,
+) -> Result<(), AtlasFull> {
+    let TickerText {
+        element: t,
+        text,
+        separator,
+        font,
+    } = ticker;
+    if built.tickers.len() >= MAX_TICKERS {
+        return Ok(());
+    }
+    let line = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(separator)
+        .chars()
+        .take(crate::layout::MAX_TEXT_CHARS)
+        .collect::<String>();
+    let index = built.tickers.len() as u32;
+    let px = t.size * scale[1];
+    let style = TextStyle {
+        fit: Fit::Clip,
+        uppercase: t.uppercase,
+        ..TextStyle::new(font, px)
+    };
+    // One line, as wide as it needs, from x = 0.
+    let wide = BoxPx {
+        x: 0.0,
+        y: area[1],
+        w: 1.0e7,
+        h: area[3],
+    };
+    let laid = layout(fonts, glyphs, &line, wide, &style)?;
+    let shown = if t.uppercase {
+        line.to_uppercase()
+    } else {
+        line.clone()
+    };
+    let width = advance(fonts, font, &shown, px).ceil();
+    let period = (width + t.gap * scale[0]).max(1.0);
+    built.tickers.push(Ticker {
+        area,
+        period,
+        speed: t.speed * scale[0],
+    });
+    if laid.quads.is_empty() {
+        return Ok(());
+    }
+    let copies = ((area[2] / period).ceil() as usize + 2).min(MAX_TICKER_COPIES);
+    let start = area[0] + area[2];
+    for k in 0..copies {
+        let x0 = start + k as f32 * period;
+        for q in &laid.quads {
+            let r = q.region;
+            built.quads.push(
+                TitleInstance::glyph(
+                    [x0 + q.x, q.y, f32::from(r.w), f32::from(r.h)],
+                    [
+                        f32::from(r.x),
+                        f32::from(r.y),
+                        f32::from(r.w),
+                        f32::from(r.h),
+                    ],
+                    colour,
+                    group,
+                )
+                .in_ticker(index),
+            );
+        }
+    }
+    Ok(())
 }
 
 fn align(a: HAlign) -> Align {

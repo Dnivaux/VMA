@@ -1633,6 +1633,11 @@ mod tests {
         let span = |i: Instant| 5_000_000_000 + i.duration_since(epoch).as_nanos() as u64;
         assert!((5_000_000_000..=span(after)).contains(&since), "{since}");
         assert!(title.animation.unwrap().since_ns >= since);
+        // The entry starts its tickers.
+        assert_eq!(
+            title.ticker_since_ns,
+            Some(title.animation.unwrap().since_ns)
+        );
         assert_eq!(title.clocks[&0].value_ms(since + 30_000_000_000), 90_000);
         // The journal is drained as read: its first part kept for the replay.
         let mut text = rig.journal_text();

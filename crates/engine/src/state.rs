@@ -1455,6 +1455,9 @@ impl State {
                     motion: *motion,
                     since_ns,
                 });
+                if *motion == crate::title::TitleMotion::In {
+                    title.ticker_since_ns = Some(since_ns);
+                }
                 Ok(Change::from(true))
             }
             Command::SetAutomationHold { secs } => {
