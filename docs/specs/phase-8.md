@@ -260,10 +260,10 @@ depuis Internet ; statistiques de match calculées (8B les montre, ne les calcul
 | `calamine` 0.39 | MIT | 8A : XLSX, XLS, ODS |
 | `quick-xml` 0.42 | MIT | 8A : XML, RSS |
 | `ureq` 3 (avec `rustls`, déjà là) | MIT OR Apache-2.0 | 8A : adresses http(s), Google Sheets |
-| `jpeg-encoder` 0.7 (pur Rust) | (MIT OR Apache-2.0) AND IJG | 8C : images du contrôleur. IJG est permissive mais demande une mention (« À propos ») et une exception dans `deny.toml` : à trancher dans l'ADR 0022 (autre choix : l'encodeur JPEG de la crate `image`, plus lourde) |
+| `image` 0.25 (déjà dans le binaire, par egui) | MIT OR Apache-2.0 | 8A : logos et photos (PNG, JPEG) ; 8C : images du contrôleur (son encodeur JPEG ; `jpeg-encoder` et sa licence IJG écartés, ADR 0021) |
 | polices fournies (deux ou trois, à choisir dans l'ADR 0021) | OFL 1.1 ou Apache-2.0 | 8A |
 
-`skrifa`, `ab_glyph_rasterizer`, `axum`, `serde_json`, `qrcode`, `getrandom`, un décodeur
+`harfrust` (mise en forme du texte, par egui), `skrifa`, `ab_glyph_rasterizer`, `axum`, `serde_json`, `qrcode`, `getrandom`, un décodeur
 PNG / JPEG (celui des inputs images) sont déjà là. Chaque ajout passe par `cargo deny` et
 est noté dans `Cargo.toml` ; le MSRV (1.95) couvre leurs versions.
 

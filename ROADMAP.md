@@ -379,7 +379,7 @@ H1–H15. IA pour concevoir les overlays : plus tard, avec un éditeur graphique
 
 | Étape | Contenu | Statut |
 |---|---|---|
-| 8A.1 | ADR 0021 (format des modèles, texte, polices, chrono, sources) | proposé, à valider |
+| 8A.1 | [ADR 0021](docs/adr/0021-titres-natifs.md) (format des modèles en JSON, texte : `harfrust` + `skrifa` + atlas de glyphes sur `vma-titles`, rendu par instances et animations dans le shader, chronos calculés depuis *n*, polices, sources sur `vma-data`) | proposé le 2026-12-02, questions A–C à valider |
 
 
 ## Phase 7 — Caméras PTZ, invités à distance, automatisation · *spec validée (2026-11-19), 7A, 7B et 7C : arrêt pour revue*
