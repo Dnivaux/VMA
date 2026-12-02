@@ -1,0 +1,28 @@
+{
+  "format": "vma-titre",
+  "version": 1,
+  "name": "Bandeau",
+  "category": "general",
+  "fields": [
+    {"name": "Nom", "kind": "text", "default": "Prénom Nom"},
+    {"name": "Fonction", "kind": "text", "default": "Fonction"},
+    {"name": "Couleur", "kind": "colour", "default": "#C81E2D"},
+    {"name": "Couleur2", "kind": "colour", "default": "#14161C"}
+  ],
+  "elements": [
+    {"rect": {"box": [96, 846, 820, 104], "radius": 10, "fill": "{Couleur}", "group": "fond"}},
+    {"rect": {"box": [96, 950, 660, 50], "fill": "{Couleur2}", "group": "fond"}},
+    {"text": {"box": [128, 852, 760, 92], "value": "{Nom}", "font": "Barlow Condensed Bold",
+              "size": 68, "uppercase": true, "group": "texte"}},
+    {"text": {"box": [128, 952, 610, 46], "value": "{Fonction}", "font": "Barlow SemiBold",
+              "size": 30, "colour": "#E8E8E8", "group": "texte"}}
+  ],
+  "animations": {
+    "in": [
+      {"group": "fond", "kind": "wipe", "from": "left", "ms": 350},
+      {"group": "texte", "kind": "fade", "ms": 250, "delay_ms": 200},
+      {"group": "texte", "kind": "slide", "from": "left", "ms": 300, "delay_ms": 200, "distance": 40}
+    ],
+    "out": [{"group": "*", "kind": "fade", "ms": 250}]
+  }
+}

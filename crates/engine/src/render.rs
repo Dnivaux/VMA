@@ -344,6 +344,10 @@ impl RenderEngine {
         controller.set_device_lost_grace(config.device_lost_grace);
         controller.set_stream_clock(stream_clock);
         controller.set_multiview(MultiviewWriter::new(Arc::clone(&multiview))?);
+        // Native titles (ADR 0021): their layout thread, their slots made by `vma-control`.
+        let (title_factory, title_thread) =
+            crate::titles::spawn_layout(&device, queue.clone(), config.resolution)?;
+        controller.set_titles(title_factory);
         let input_stats = controller.input_stats();
         let timelines = Timelines::default();
         let (commands, command_rx) = command_channel();
@@ -424,6 +428,8 @@ impl RenderEngine {
                     Some(audio_thread),
                     Some(output_thread),
                     Some(control_thread),
+                    // Ends once `vma-control` (which holds its factory) has.
+                    Some(title_thread),
                     journal_thread,
                 ]
                 .into_iter()
@@ -445,6 +451,8 @@ impl RenderEngine {
                     Some(audio_thread),
                     Some(output_thread),
                     Some(control_thread),
+                    // Ends once `vma-control` (which holds its factory) has.
+                    Some(title_thread),
                     journal_thread,
                 ]
                 .into_iter()
@@ -664,6 +672,7 @@ fn render_source_to_compositor(source: &RenderSource, frame: u64) -> Source<'_> 
         RenderSource::Color(c) => Source::Color(*c),
         RenderSource::TestPattern => Source::TestPattern { frame },
         RenderSource::Feed(reader) => reader.current().map_or(Source::Black, Source::Frame),
+        RenderSource::Title(slot) => Source::Title(&slot.layer),
     }
 }
 
@@ -772,9 +781,14 @@ impl RenderWorker {
             let ideal = started
                 .checked_sub(tick.woke_at.saturating_sub(tick.scheduled))
                 .unwrap_or(started);
+            let picture_ns = self.stream_clock.at(ideal);
+            // The titles' clocks and animations at this picture's time (ADR 0021 § 4).
+            if !self.stats.is_device_lost() {
+                self.sources.update_titles(&self.queue, picture_ns);
+            }
             let mut audio_tick = AudioTick::new(
                 tick.index,
-                self.stream_clock.at(ideal),
+                picture_ns,
                 OnAir {
                     from: composition.from,
                     to: composition.to,

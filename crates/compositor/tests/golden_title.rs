@@ -98,7 +98,7 @@ impl Rig {
 
     /// A lower third: a bar (group 0) wiped in, a name and a clock (group 1) faded in, a logo
     /// (group 1); returns the frame showing it whole, the clock at `clock_ms`.
-    fn build(&mut self, clock_ms: u32) -> TitleFrame {
+    fn build(&self, clock_ms: u32) -> TitleFrame {
         let fonts = Fonts::builtin();
         let mut atlas = Atlas::new();
         let mut quads = Vec::new();
@@ -323,7 +323,7 @@ fn check_golden(name: &str, img: &[u8]) {
 /// over the background, the clock at 12:34.
 #[test]
 fn a_title_is_drawn_over_the_program() {
-    let mut rig = Rig::new();
+    let rig = Rig::new();
     let frame = rig.build(754_300);
     let img = rig.render(&frame);
     // Nothing of the title here: the background exactly.
@@ -342,7 +342,7 @@ fn a_title_is_drawn_over_the_program() {
 /// zero.
 #[test]
 fn a_title_animates_by_its_groups() {
-    let mut rig = Rig::new();
+    let rig = Rig::new();
     let mut frame = rig.build(5_000);
     frame.set_wipe(0, 0.5, WipeFrom::Left, [80.0, 540.0, 900.0, 155.0]);
     frame.set_group(1, 0.5, [-40.0, 0.0]);

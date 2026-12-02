@@ -15,7 +15,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TrySendError};
 
 use crate::audio_plan::AudioPlanWriter;
 use crate::command::{Command, CommandId, Source, StingerSlot};
-use crate::feed::{Attach, FeedReader, FeedStats};
+use crate::feed::{Attach, FeedStats};
 use crate::journal::{JournalLine, JournalSender, Origin, Outcome, utc_rfc3339};
 use crate::multiview::MultiviewWriter;
 use crate::plan::PlanWriter;
@@ -562,6 +562,12 @@ impl Controller {
         self.multiview = Some(writer);
     }
 
+    /// Gives title inputs their slots from now on (Phase 8A; tests without a GPU have none).
+    pub(crate) fn set_titles(&mut self, factory: crate::titles::TitleFactory) {
+        self.sources.titles.set_factory(factory);
+        self.sources.sync(&self.state);
+    }
+
     pub(crate) fn set_stream_clock(&mut self, clock: vma_clock::StreamClock) {
         self.stream_clock = clock;
     }
@@ -843,7 +849,7 @@ pub(crate) struct ControlInputs {
     /// New picture feeds (`FeedRegistry::create`).
     pub(crate) attach: Receiver<Attach>,
     /// Feeds the render thread no longer uses: dropped (GPU textures freed) here.
-    pub(crate) retired: Receiver<FeedReader>,
+    pub(crate) retired: Receiver<crate::sources::Retired>,
     /// Stinger rings replaced or emptied: dropped here too.
     pub(crate) retired_stingers:
         Receiver<crate::sequence::SequenceReader<vma_compositor::InputFrame>>,

@@ -35,6 +35,7 @@ mod state;
 mod stats;
 mod timeline;
 mod title;
+mod titles;
 mod triple;
 
 pub use audio::{

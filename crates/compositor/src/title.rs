@@ -7,6 +7,7 @@
 //! [`Source::Title`]: crate::Source::Title
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use bytemuck::{Pod, Zeroable};
 use vma_core::Resolution;
@@ -302,7 +303,8 @@ pub struct TitleLayer {
     uniforms: wgpu::Buffer,
     instances: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
-    count: u32,
+    /// Instances to draw; written by whoever lays the title out (another thread).
+    count: AtomicU32,
     resolution: Resolution,
 }
 
@@ -354,18 +356,25 @@ impl TitleLayer {
             uniforms,
             instances,
             bind_group,
-            count: 0,
+            count: AtomicU32::new(0),
             resolution,
         }
     }
 
     /// Its quads (a new layout); beyond [`MAX_TITLE_INSTANCES`], the rest is not drawn.
-    pub fn set_instances(&mut self, queue: &wgpu::Queue, instances: &[TitleInstance]) {
+    /// (The queue orders the write before the next submission, whichever thread submits.)
+    pub fn set_instances(&self, queue: &wgpu::Queue, instances: &[TitleInstance]) {
         let kept = instances.get(..MAX_TITLE_INSTANCES).unwrap_or(instances);
         if !kept.is_empty() {
             queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(kept));
         }
-        self.count = u32::try_from(kept.len()).unwrap_or(0);
+        self.count
+            .store(u32::try_from(kept.len()).unwrap_or(0), Ordering::Release);
+    }
+
+    /// The resolution its layers have.
+    pub fn resolution(&self) -> Resolution {
+        self.resolution
     }
 
     /// Its animations and clocks at the next picture.
@@ -402,11 +411,12 @@ impl TitleLayer {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        if self.count == 0 {
+        let count = self.count.load(Ordering::Acquire);
+        if count == 0 {
             return;
         }
         pass.set_pipeline(&self.renderer.inner.pipeline);
         pass.set_bind_group(0, &self.bind_group, &[]);
-        pass.draw(0..6, 0..self.count);
+        pass.draw(0..6, 0..count);
     }
 }

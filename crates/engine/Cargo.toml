@@ -14,6 +14,7 @@ vma-compositor.workspace = true
 vma-audio.workspace = true
 vma-replay.workspace = true
 vma-ptz.workspace = true
+vma-titles.workspace = true
 wgpu.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

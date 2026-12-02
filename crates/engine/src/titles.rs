@@ -1,0 +1,427 @@
+//! Native titles between the state and the GPU (Phase 8A step 4c, ADR 0021 § 3–4).
+//!
+//! - `vma-control` gives each title input a [`TitleSlot`]: its GPU layer (created there, never
+//!   on the render thread), what its layout prepared, its clocks and animation. The slot goes
+//!   to the render thread through the source table, in the usual order; on every change of
+//!   the state `vma-control` publishes the title's timing in it, and hands a new layout to
+//!   `vma-title-layout` when its template or values change.
+//! - `vma-title-layout` reads the template (built in, or a file: reading files is allowed
+//!   there), lays it out (`vma_titles::build`), copies the atlases' new pixels and the quads
+//!   through the shared queue, and publishes the result.
+//! - The render thread computes each title's groups and clocks at each picture's time
+//!   ([`TitleSlot::frame`]) and draws it: no allocation, no wait.
+//!
+//! A slot leaving the source table goes back to `vma-control`, where its GPU objects are
+//! freed.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use arc_swap::ArcSwap;
+use crossbeam_channel::{Receiver, Sender, TrySendError};
+use vma_compositor::title::{GroupUniform, TITLE_CLOCKS, TitleFrame};
+use vma_compositor::{TitleLayer, TitleRenderer};
+use vma_core::Resolution;
+use vma_titles::template::MAX_GROUPS;
+use vma_titles::{
+    AnimationPlan, Atlas, Atlases, DigitSet, Fonts, ImageAtlas, NoData, Phase, Template, Values,
+    group_states,
+};
+
+use crate::title::{ClockState, TitleAnimation, TitleMotion, TitleState, TitleTemplate};
+
+/// Layouts waiting for `vma-title-layout`, at most.
+const LAYOUT_CAPACITY: usize = 256;
+
+/// What a layout prepared for the render thread.
+#[derive(Debug, Clone, Default)]
+pub struct Prepared {
+    pub group_boxes: [[f32; 4]; MAX_GROUPS],
+    pub digit_sets: Vec<DigitSet>,
+    pub plan: AnimationPlan,
+    /// Canvas pixels to layer pixels.
+    pub scale: [f32; 2],
+    /// What could not be drawn (the template unreadable, a colour, an image): logged; shown
+    /// in the title's settings from step 6.
+    #[allow(dead_code, reason = "shown by the title's settings (8A step 6)")]
+    pub problems: Vec<String>,
+}
+
+/// A title's clocks and animation, as `vma-control` publishes them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TitleTiming {
+    pub clocks: [ClockState; TITLE_CLOCKS],
+    pub animation: Option<TitleAnimation>,
+}
+
+impl TitleTiming {
+    fn of(state: &TitleState) -> Self {
+        let mut timing = Self {
+            animation: state.animation,
+            ..Self::default()
+        };
+        for (n, c) in &state.clocks {
+            if let Some(slot) = timing.clocks.get_mut(usize::from(*n)) {
+                *slot = *c;
+            }
+        }
+        timing
+    }
+}
+
+/// One title: shared by `vma-control`, `vma-title-layout` and the render thread.
+#[derive(Debug)]
+pub struct TitleSlot {
+    pub(crate) layer: TitleLayer,
+    prepared: ArcSwap<Prepared>,
+    timing: ArcSwap<TitleTiming>,
+}
+
+impl TitleSlot {
+    /// The title at `at_ns` (stream clock): its groups, clocks and digit glyphs.
+    pub(crate) fn frame(&self, at_ns: u64) -> TitleFrame {
+        let prepared = self.prepared.load();
+        let timing = self.timing.load();
+        let mut frame = TitleFrame::default();
+        for (k, set) in prepared.digit_sets.iter().enumerate().take(4) {
+            for d in 0..12 {
+                let at = k * 12 + d;
+                if let (Some(uv), Some(b), Some(src_uv), Some(src_b)) = (
+                    frame.digit_uv.get_mut(at),
+                    frame.digit_bearing.get_mut(at),
+                    set.uv.get(d),
+                    set.bearing.get(d),
+                ) {
+                    *uv = *src_uv;
+                    *b = *src_b;
+                }
+            }
+        }
+        for (n, clock) in timing.clocks.iter().enumerate() {
+            frame.set_clock(n, clock.value_ms(at_ns));
+        }
+        let phase = match timing.animation {
+            None => Phase::Shown,
+            Some(a) => {
+                let ms = at_ns.saturating_sub(a.since_ns) as f32 / 1_000_000.0;
+                match a.motion {
+                    TitleMotion::In if ms < prepared.plan.entry_ms as f32 => Phase::Entering { ms },
+                    TitleMotion::In => Phase::Shown,
+                    TitleMotion::Out if ms < prepared.plan.exit_ms as f32 => Phase::Leaving { ms },
+                    TitleMotion::Out => Phase::Hidden,
+                }
+            }
+        };
+        let states = group_states(&prepared.plan, prepared.scale, phase);
+        for ((g, s), bbox) in frame
+            .groups
+            .iter_mut()
+            .zip(states)
+            .zip(prepared.group_boxes)
+        {
+            *g = GroupUniform {
+                a: [s.opacity, s.offset[0], s.offset[1], s.wipe],
+                b: [s.wipe_from as u32 as f32, 0.0, 0.0, 0.0],
+                bbox,
+            };
+        }
+        frame
+    }
+}
+
+/// A title to lay out.
+#[derive(Debug)]
+pub(crate) struct LayoutJob {
+    slot: Arc<TitleSlot>,
+    template: TitleTemplate,
+    fields: BTreeMap<String, String>,
+}
+
+/// What `vma-control` needs to give titles their slots.
+#[derive(Debug, Clone)]
+pub struct TitleFactory {
+    device: wgpu::Device,
+    renderer: TitleRenderer,
+    resolution: Resolution,
+    jobs: Sender<LayoutJob>,
+}
+
+impl TitleFactory {
+    fn slot(&self) -> Arc<TitleSlot> {
+        Arc::new(TitleSlot {
+            layer: TitleLayer::new(&self.device, &self.renderer, self.resolution),
+            prepared: ArcSwap::from_pointee(Prepared::default()),
+            timing: ArcSwap::from_pointee(TitleTiming::default()),
+        })
+    }
+}
+
+/// Starts `vma-title-layout`; it ends when every [`TitleFactory`] is dropped.
+pub fn spawn_layout(
+    device: &wgpu::Device,
+    queue: wgpu::Queue,
+    resolution: Resolution,
+) -> std::io::Result<(TitleFactory, std::thread::JoinHandle<()>)> {
+    let renderer = TitleRenderer::new(device);
+    let (jobs, rx) = crossbeam_channel::bounded(LAYOUT_CAPACITY);
+    let worker = LayoutWorker {
+        queue,
+        renderer: renderer.clone(),
+        resolution,
+        fonts: Fonts::builtin(),
+        glyphs: Atlas::new(),
+        images: ImageAtlas::new(),
+        templates: HashMap::new(),
+        last: Vec::new(),
+    };
+    let thread = std::thread::Builder::new()
+        .name("vma-title-layout".into())
+        .spawn(move || worker.run(rx))?;
+    Ok((
+        TitleFactory {
+            device: device.clone(),
+            renderer,
+            resolution,
+            jobs,
+        },
+        thread,
+    ))
+}
+
+/// A template read, and when its file was (to read it again when it changes).
+struct Cached {
+    template: Result<Arc<Template>, String>,
+    modified: Option<SystemTime>,
+}
+
+struct LayoutWorker {
+    queue: wgpu::Queue,
+    renderer: TitleRenderer,
+    resolution: Resolution,
+    fonts: Fonts,
+    glyphs: Atlas,
+    images: ImageAtlas,
+    templates: HashMap<TitleTemplate, Cached>,
+    /// The last layout of each live title: laid out again when the atlases are cleared.
+    last: Vec<LayoutJob>,
+}
+
+impl LayoutWorker {
+    fn run(mut self, rx: Receiver<LayoutJob>) {
+        while let Ok(first) = rx.recv() {
+            // The newest layout of each title only.
+            let mut batch = vec![first];
+            while let Ok(job) = rx.try_recv() {
+                batch.retain(|j| !Arc::ptr_eq(&j.slot, &job.slot));
+                batch.push(job);
+            }
+            for job in batch {
+                self.lay_out(job);
+            }
+        }
+        tracing::info!("title layout thread stopped");
+    }
+
+    fn lay_out(&mut self, job: LayoutJob) {
+        // Titles gone (only this thread holds their slot) are forgotten.
+        self.last
+            .retain(|j| Arc::strong_count(&j.slot) > 1 && !Arc::ptr_eq(&j.slot, &job.slot));
+        if !self.draw(&job) {
+            // The glyph atlas is full: emptied, and every title laid out again.
+            self.glyphs.clear();
+            self.images.clear();
+            let jobs = std::mem::take(&mut self.last);
+            for j in jobs.iter().chain(std::iter::once(&job)) {
+                if !self.draw(j) {
+                    tracing::error!("a title does not fit in the glyph atlas alone");
+                }
+            }
+            self.last = jobs;
+        }
+        self.last.push(job);
+    }
+
+    /// Lays `job` out and publishes it; `false` if the glyph atlas is full.
+    fn draw(&mut self, job: &LayoutJob) -> bool {
+        let template = match self.template(&job.template) {
+            Ok(t) => t,
+            Err(problem) => {
+                job.slot.layer.set_instances(&self.queue, &[]);
+                job.slot.prepared.store(Arc::new(Prepared {
+                    problems: vec![problem],
+                    ..Prepared::default()
+                }));
+                return true;
+            }
+        };
+        let values = Values(job.fields.clone().into_iter().collect());
+        let (w, h) = (self.resolution.width(), self.resolution.height());
+        let built = vma_titles::build(
+            &template,
+            &values,
+            &NoData,
+            &self.fonts,
+            Atlases {
+                glyphs: &mut self.glyphs,
+                images: &mut self.images,
+            },
+            w,
+            h,
+        );
+        let Ok(built) = built else {
+            return false;
+        };
+        // The atlases' new pixels before the quads that use them.
+        if let Some(d) = self.glyphs.take_dirty() {
+            self.renderer
+                .upload_glyphs(&self.queue, self.glyphs.pixels(), [d.x, d.y, d.w, d.h]);
+        }
+        if let Some(d) = self.images.take_dirty() {
+            self.renderer
+                .upload_images(&self.queue, self.images.pixels(), [d.x, d.y, d.w, d.h]);
+        }
+        for problem in &built.problems {
+            tracing::warn!(%problem, "title not drawn in full");
+        }
+        job.slot.layer.set_instances(&self.queue, &built.quads);
+        job.slot.prepared.store(Arc::new(Prepared {
+            group_boxes: built.group_boxes,
+            digit_sets: built.digit_sets,
+            plan: AnimationPlan::new(&template),
+            scale: [w as f32 / template.canvas[0], h as f32 / template.canvas[1]],
+            problems: built.problems,
+        }));
+        true
+    }
+
+    /// The template of `which`: a built-in one, or a file read again when it changed.
+    fn template(&mut self, which: &TitleTemplate) -> Result<Arc<Template>, String> {
+        let modified = match which {
+            TitleTemplate::File(path) => std::fs::metadata(path).and_then(|m| m.modified()).ok(),
+            TitleTemplate::Builtin(_) => None,
+        };
+        if let Some(cached) = self.templates.get(which)
+            && cached.modified == modified
+        {
+            return cached.template.clone();
+        }
+        let template = match which {
+            TitleTemplate::Builtin(name) => vma_titles::builtin(name)
+                .ok_or_else(|| format!("modèle inconnu : {name}"))
+                .and_then(|json| Template::parse(json).map_err(|e| e.to_string())),
+            TitleTemplate::File(path) => read_template(path),
+        }
+        .map(Arc::new);
+        self.templates.insert(
+            which.clone(),
+            Cached {
+                template: template.clone(),
+                modified,
+            },
+        );
+        template
+    }
+}
+
+fn read_template(path: &PathBuf) -> Result<Template, String> {
+    let size = std::fs::metadata(path)
+        .map_err(|e| format!("{} : {e}", path.display()))?
+        .len();
+    if size > 1 << 20 {
+        return Err(format!("{} : modèle de plus de 1 Mio", path.display()));
+    }
+    let json = std::fs::read_to_string(path).map_err(|e| format!("{} : {e}", path.display()))?;
+    Template::parse(&json).map_err(|e| format!("{} : {e}", path.display()))
+}
+
+/// `vma-control`'s side: a slot per title input, its timing published, its layouts sent.
+#[derive(Debug, Default)]
+pub(crate) struct TitleSync {
+    factory: Option<TitleFactory>,
+    entries: Vec<TitleEntry>,
+    next_serial: u64,
+}
+
+#[derive(Debug)]
+struct TitleEntry {
+    input: vma_core::InputId,
+    serial: u64,
+    slot: Arc<TitleSlot>,
+    timing: TitleTiming,
+    /// The template and values last handed to `vma-title-layout`.
+    laid_out: Option<(TitleTemplate, BTreeMap<String, String>)>,
+}
+
+impl TitleSync {
+    pub(crate) fn set_factory(&mut self, factory: TitleFactory) {
+        self.factory = Some(factory);
+    }
+
+    /// Follows `state`: slots of new titles made, of removed ones dropped (the render thread
+    /// gives its copy back), timings published, layouts sent. Returns each title's slot
+    /// and serial, for the source table.
+    pub(crate) fn sync(
+        &mut self,
+        state: &crate::state::State,
+    ) -> Vec<(vma_core::InputId, u64, Arc<TitleSlot>)> {
+        let Some(factory) = &self.factory else {
+            return Vec::new();
+        };
+        self.entries.retain(|e| {
+            state
+                .input(e.input)
+                .is_some_and(|i| matches!(i.spec, crate::command::InputSpec::Title { .. }))
+        });
+        for input in &state.inputs {
+            let (crate::command::InputSpec::Title { template }, Some(title)) =
+                (&input.spec, &input.title)
+            else {
+                continue;
+            };
+            let entry = match self.entries.iter().position(|e| e.input == input.id) {
+                Some(n) => n,
+                None => {
+                    self.next_serial += 1;
+                    self.entries.push(TitleEntry {
+                        input: input.id,
+                        serial: self.next_serial,
+                        slot: factory.slot(),
+                        timing: TitleTiming::default(),
+                        laid_out: None,
+                    });
+                    self.entries.len() - 1
+                }
+            };
+            let Some(entry) = self.entries.get_mut(entry) else {
+                continue;
+            };
+            let timing = TitleTiming::of(title);
+            if timing != entry.timing {
+                entry.slot.timing.store(Arc::new(timing));
+                entry.timing = timing;
+            }
+            let wanted = (template.clone(), title.fields.clone());
+            if entry.laid_out.as_ref() != Some(&wanted) {
+                let job = LayoutJob {
+                    slot: Arc::clone(&entry.slot),
+                    template: wanted.0.clone(),
+                    fields: wanted.1.clone(),
+                };
+                match factory.jobs.try_send(job) {
+                    Ok(()) => entry.laid_out = Some(wanted),
+                    // Sent again on the next change of the state.
+                    Err(TrySendError::Full(_)) => {
+                        tracing::warn!(input = %input.id, "title layouts waiting: full");
+                    }
+                    Err(TrySendError::Disconnected(_)) => {}
+                }
+            }
+        }
+        self.entries
+            .iter()
+            .map(|e| (e.input, e.serial, Arc::clone(&e.slot)))
+            .collect()
+    }
+}

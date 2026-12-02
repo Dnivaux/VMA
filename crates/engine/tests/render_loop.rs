@@ -1557,3 +1557,108 @@ fn a_stinger_plays_picture_by_picture_and_cuts_at_its_tick() {
     assert_eq!(stats.snapshot().plays, 1);
     drop(producer.join().unwrap());
 }
+
+/// 8A.4 (H2, H3 end to end): a title input is laid out on its own thread and drawn on air;
+/// its fields reach the picture; its exit animation hides it and its entry animation brings
+/// it back, at the pictures' time.
+#[test]
+fn a_title_is_laid_out_and_drawn_on_air() {
+    use vma_engine::{TitleMotion, TitleTemplate};
+    let mut spawned = spawn_with_journal(
+        FrameRate::FPS_50,
+        Resolution::new(640, 360).unwrap(),
+        Journal::Disabled,
+    );
+    let commands = spawned.engine.commands();
+    let feedback = spawned.engine.feedback();
+    let state = spawned.engine.state();
+    commands
+        .send(
+            Source::Ui,
+            Command::AddInput {
+                spec: InputSpec::Title {
+                    template: TitleTemplate::Builtin("bandeau".into()),
+                },
+                name: None,
+            },
+        )
+        .unwrap();
+    assert!(wait_for(Duration::from_secs(2), || !state
+        .load()
+        .inputs
+        .is_empty()));
+    let title = state.load().inputs[0].id;
+    assert!(wait_for(Duration::from_secs(2), || feedback.on_air()
+        == OnAir::Input(title)));
+    // The bar of « bandeau » (canvas 96, 846, 820 × 104) at a third of 1920 × 1080: its
+    // colour #C81E2D over the Program's black, once the layout thread has drawn it.
+    let bar = |spawned: &mut Spawned| {
+        let from = feedback.last_frame() + 1;
+        let (img, w) = read_frame(spawned, Out::Program, from);
+        pixel(&img, w, 200, 290)
+    };
+    let red = |p: [u8; 4]| p[0] > 150 && p[1] < 60 && p[2] < 80;
+    let black = |p: [u8; 4]| p[0] < 10 && p[1] < 10 && p[2] < 10;
+    let end = Instant::now() + Duration::from_secs(3);
+    while !red(bar(&mut spawned)) {
+        assert!(
+            Instant::now() < end,
+            "the title never showed: {:?}",
+            bar(&mut spawned)
+        );
+    }
+    // A name is written (white glyphs where the default text was not): some pixel of the
+    // name's box becomes light.
+    commands
+        .send(
+            Source::Ui,
+            Command::SetTitleFields {
+                input: title,
+                fields: vec![("Nom".into(), "WWWWWWWWWWWWWWWW".into())],
+            },
+        )
+        .unwrap();
+    let light = |spawned: &mut Spawned| {
+        let from = feedback.last_frame() + 1;
+        let (img, w) = read_frame(spawned, Out::Program, from);
+        (50..290).any(|x| pixel(&img, w, x, 298)[1] > 200)
+    };
+    let end = Instant::now() + Duration::from_secs(3);
+    while !light(&mut spawned) {
+        assert!(Instant::now() < end, "the name never showed");
+    }
+    // Out: faded away in 250 ms, then hidden.
+    commands
+        .send(
+            Source::Ui,
+            Command::TitleAnimate {
+                input: title,
+                motion: TitleMotion::Out,
+                at_ns: None,
+            },
+        )
+        .unwrap();
+    let end = Instant::now() + Duration::from_secs(2);
+    while !black(bar(&mut spawned)) {
+        assert!(
+            Instant::now() < end,
+            "the title never left: {:?}",
+            bar(&mut spawned)
+        );
+    }
+    // In: wiped in again.
+    commands
+        .send(
+            Source::Ui,
+            Command::TitleAnimate {
+                input: title,
+                motion: TitleMotion::In,
+                at_ns: None,
+            },
+        )
+        .unwrap();
+    let end = Instant::now() + Duration::from_secs(2);
+    while !red(bar(&mut spawned)) {
+        assert!(Instant::now() < end, "the title never came back");
+    }
+}

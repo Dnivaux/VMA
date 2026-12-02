@@ -31,6 +31,17 @@ pub(crate) enum RenderSource {
     TestPattern,
     /// The latest picture of the input's feed (black until the first one).
     Feed(FeedReader),
+    /// A native title (Phase 8A): its slot, laid out by `vma-title-layout`.
+    Title(std::sync::Arc<crate::titles::TitleSlot>),
+}
+
+/// What the render thread gives back to `vma-control`, to be freed there (its fields are
+/// only held until then).
+#[derive(Debug)]
+#[allow(dead_code, reason = "held to be dropped on vma-control")]
+pub(crate) enum Retired {
+    Feed(FeedReader),
+    Title(std::sync::Arc<crate::titles::TitleSlot>),
 }
 
 /// What `vma-control` remembers of a [`RenderSource`], to send only differences.
@@ -40,6 +51,8 @@ enum SourceKey {
     TestPattern,
     /// Serial number of the attached feed.
     Feed(u64),
+    /// Serial number of the title's slot.
+    Title(u64),
 }
 
 #[derive(Debug)]
@@ -88,6 +101,8 @@ pub(crate) struct SourceSync {
     next_serial: u64,
     /// Updates the channel could not take yet (sent again on the next sync).
     pending: VecDeque<SourceUpdate>,
+    /// The titles' slots (Phase 8A).
+    pub(crate) titles: crate::titles::TitleSync,
 }
 
 impl SourceSync {
@@ -98,6 +113,7 @@ impl SourceSync {
             feeds: Vec::new(),
             next_serial: 1,
             pending: VecDeque::new(),
+            titles: crate::titles::TitleSync::default(),
         }
     }
 
@@ -121,11 +137,18 @@ impl SourceSync {
     pub(crate) fn sync(&mut self, state: &State) {
         self.feeds
             .retain(|f| state.input(f.input).is_some_and(|i| !i.spec.is_generated()));
+        let titles = self.titles.sync(state);
         let wanted: Vec<(InputId, SourceKey)> = state
             .inputs
             .iter()
             .filter_map(|i| {
                 generated_source(&i.spec)
+                    .or_else(|| {
+                        titles
+                            .iter()
+                            .find(|(id, _, _)| *id == i.id)
+                            .map(|(_, serial, _)| SourceKey::Title(*serial))
+                    })
                     .or_else(|| {
                         // A feed is shown while its input is live: signal lost → black.
                         matches!(i.status, InputStatus::Live { .. })
@@ -154,6 +177,10 @@ impl SourceSync {
                     .find(|f| f.serial == serial)
                     .and_then(|f| f.reader.take())
                     .map(RenderSource::Feed),
+                SourceKey::Title(serial) => titles
+                    .iter()
+                    .find(|(_, s, _)| *s == serial)
+                    .map(|(_, _, slot)| RenderSource::Title(std::sync::Arc::clone(slot))),
             };
             if let Some(source) = source {
                 self.pending.push_back(SourceUpdate::Set(id, source));
@@ -186,12 +213,12 @@ impl SourceSync {
 #[derive(Debug)]
 pub(crate) struct SourceTable {
     rx: Receiver<SourceUpdate>,
-    retired: Sender<FeedReader>,
+    retired: Sender<Retired>,
     entries: [Option<(InputId, RenderSource)>; MAX_INPUTS],
 }
 
 impl SourceTable {
-    pub(crate) fn new(rx: Receiver<SourceUpdate>, retired: Sender<FeedReader>) -> Self {
+    pub(crate) fn new(rx: Receiver<SourceUpdate>, retired: Sender<Retired>) -> Self {
         Self {
             rx,
             retired,
@@ -272,6 +299,16 @@ impl SourceTable {
         }
     }
 
+    /// Each title's state at `at_ns` (stream clock) written for the next submission: once
+    /// per tick, before anything draws them.
+    pub(crate) fn update_titles(&self, queue: &wgpu::Queue, at_ns: u64) {
+        for (_, source) in self.entries.iter().flatten() {
+            if let RenderSource::Title(slot) = source {
+                slot.layer.set_frame(queue, &slot.frame(at_ns));
+            }
+        }
+    }
+
     pub(crate) fn get(&self, id: InputId) -> Option<&RenderSource> {
         self.entries
             .iter()
@@ -283,11 +320,16 @@ impl SourceTable {
 
 /// Sends a feed leaving the table back to `vma-control`. Falls back to dropping it here
 /// (logged) only if the return channel is full or closed.
-fn retire(retired: &Sender<FeedReader>, entry: Option<(InputId, RenderSource)>) {
-    if let Some((id, RenderSource::Feed(reader))) = entry
-        && retired.try_send(reader).is_err()
+fn retire(retired: &Sender<Retired>, entry: Option<(InputId, RenderSource)>) {
+    let back = match entry {
+        Some((id, RenderSource::Feed(reader))) => Some((id, Retired::Feed(reader))),
+        Some((id, RenderSource::Title(slot))) => Some((id, Retired::Title(slot))),
+        _ => None,
+    };
+    if let Some((id, back)) = back
+        && retired.try_send(back).is_err()
     {
-        tracing::warn!(%id, "retired feed dropped on the render thread");
+        tracing::warn!(%id, "retired source dropped on the render thread");
     }
 }
 
