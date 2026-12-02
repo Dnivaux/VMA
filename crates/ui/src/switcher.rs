@@ -33,6 +33,7 @@ mod outputs;
 mod project_bar;
 mod ptz;
 mod replay;
+mod shortcuts;
 mod srt_input;
 mod stinger;
 
@@ -40,6 +41,7 @@ pub use api_settings::ApiView;
 pub use guest_settings::GuestFile;
 pub use project_bar::{ProjectNotice, ProjectRequest, ProjectView};
 pub use replay::ReplayFolder;
+pub use shortcuts::ShortcutsFile;
 
 /// Width of the transition column.
 const COLUMN_WIDTH: f32 = 150.0;
@@ -53,18 +55,6 @@ const MESSAGE_SECS: f64 = 4.0;
 const CONTROLS_HEIGHT: f32 = 28.0;
 /// Colour of warnings and messages.
 const WARNING: Color32 = Color32::from_rgb(230, 160, 40);
-/// Shortcut keys selecting inputs 1–9 for Preview.
-const NUMBER_KEYS: [Key; 9] = [
-    Key::Num1,
-    Key::Num2,
-    Key::Num3,
-    Key::Num4,
-    Key::Num5,
-    Key::Num6,
-    Key::Num7,
-    Key::Num8,
-    Key::Num9,
-];
 /// Colours offered by « Ajouter → Couleur ».
 const PRESET_COLORS: [(&str, Rgb8); 6] = [
     ("Noir", Rgb8::BLACK),
@@ -270,6 +260,14 @@ pub struct Switcher {
     guest_server: guest_settings::GuestServerUi,
     replay: replay::ReplayUi,
     ptz: ptz::PtzUi,
+    /// The global keyboard shortcuts (`settings.json`, kept by the caller); the project's own
+    /// are the engine's.
+    global_shortcuts: Vec<vma_engine::Shortcut>,
+    /// Changed by the operator since the caller last took them.
+    global_shortcuts_changed: bool,
+    shortcuts_ui: shortcuts::ShortcutsUi,
+    /// Time of the last frame shown (messages from outside a frame).
+    last_time: f64,
 }
 
 /// Size of the input thumbnails, as the reference lets the operator choose it.
@@ -328,6 +326,10 @@ impl Default for Switcher {
             guest_server: guest_settings::GuestServerUi::default(),
             replay: replay::ReplayUi::default(),
             ptz: ptz::PtzUi::default(),
+            global_shortcuts: vma_engine::default_shortcuts(),
+            global_shortcuts_changed: false,
+            shortcuts_ui: shortcuts::ShortcutsUi::default(),
+            last_time: 0.0,
         }
     }
 }
@@ -340,6 +342,7 @@ impl Switcher {
 
     pub fn show(&mut self, ui: &mut egui::Ui, view: &View<'_>) {
         let now = ui.input(|i| i.time);
+        self.last_time = now;
         if let Some(notice) = view.rejection
             && self.seen_rejection != Some(notice.id)
         {
@@ -479,6 +482,7 @@ impl Switcher {
         self.replay_settings_window(ui, view);
         self.iso_window(ui, view);
         self.about_window(ui);
+        self.shortcuts_window(ui, view);
     }
 
     fn send(&mut self, ui: &egui::Ui, view: &View<'_>, command: Command) {
@@ -488,32 +492,6 @@ impl Switcher {
                 SendError::Stopped => "Le moteur est arrêté",
             };
             self.message = Some((text.to_owned(), ui.input(|i| i.time)));
-        }
-    }
-
-    fn shortcuts(&mut self, ui: &egui::Ui, view: &View<'_>) {
-        // Typing in a text field must not switch the Program.
-        if ui.ctx().egui_wants_keyboard_input() {
-            return;
-        }
-        let (numbers, space, enter) = ui.input(|i| {
-            (
-                NUMBER_KEYS.map(|k| i.key_pressed(k)),
-                i.key_pressed(Key::Space),
-                i.key_pressed(Key::Enter),
-            )
-        });
-        for (pressed, input) in numbers.iter().zip(&view.state.inputs) {
-            if *pressed {
-                self.send(ui, view, Command::SetPreview { input: input.id });
-            }
-        }
-        if space {
-            self.send(ui, view, Command::Cut);
-        }
-        if enter {
-            self.active_button = Some(1);
-            self.send(ui, view, Command::Transition { button: 1 });
         }
     }
 
@@ -1416,6 +1394,14 @@ impl Switcher {
 
         ui.separator();
         self.automation_section(ui, view);
+
+        ui.separator();
+        ui.label(RichText::new("Raccourcis clavier").strong());
+        if ui.button("Raccourcis clavier…").clicked() {
+            // In its own window, in place of the settings (it is wide).
+            self.shortcuts_ui.open = true;
+            self.settings_open = false;
+        }
     }
 }
 

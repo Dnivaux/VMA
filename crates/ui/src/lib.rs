@@ -21,7 +21,7 @@ pub use output_stats::{OutputStatsRow, output_stats};
 pub use project::ProjectFiles;
 pub use switcher::{
     ApiView, AudioView, CaptureChoice, FileKind, GuestFile, Images, IoView, ProjectNotice,
-    ProjectRequest, ProjectView, ReplayFolder, Switcher, View,
+    ProjectRequest, ProjectView, ReplayFolder, ShortcutsFile, Switcher, View,
 };
 pub use tally::{TALLY_PREVIEW, TALLY_PROGRAM, Tally};
 
@@ -137,6 +137,8 @@ enum Pick {
     ReplayFolder(ReplayFolder),
     /// A file of the guests' server's certificate.
     GuestFile(GuestFile),
+    /// A file of keyboard shortcuts, to write or to read.
+    Shortcuts(ShortcutsFile),
 }
 
 /// File dialog running on its own thread: the UI keeps drawing while it is open.
@@ -209,7 +211,11 @@ impl MainUi {
             },
             screens,
             textures,
-            switcher: Switcher::default(),
+            switcher: {
+                let mut switcher = Switcher::default();
+                switcher.set_global_shortcuts(api.shortcuts());
+                switcher
+            },
             adapter,
             io,
             picker: None,
@@ -318,6 +324,9 @@ impl MainUi {
         if let Some(settings) = self.switcher.take_guest_request() {
             self.api.apply_guests(settings);
         }
+        if let Some(shortcuts) = self.switcher.take_global_shortcuts() {
+            self.api.apply_shortcuts(shortcuts);
+        }
         for window in &mut self.fullscreens {
             window.show(ui.ctx(), &state, &self.engine.state(), &screens, &commands);
         }
@@ -343,7 +352,12 @@ impl MainUi {
                     .take_replay_folder_request()
                     .map(Pick::ReplayFolder)
             })
-            .or_else(|| self.switcher.take_guest_file_request().map(Pick::GuestFile));
+            .or_else(|| self.switcher.take_guest_file_request().map(Pick::GuestFile))
+            .or_else(|| {
+                self.switcher
+                    .take_shortcuts_file_request()
+                    .map(Pick::Shortcuts)
+            });
         if let Some(pick) = wanted
             && self.picker.is_none()
         {
@@ -388,6 +402,14 @@ impl MainUi {
                         self.picker = None;
                         return;
                     }
+                    Pick::Shortcuts(which) => {
+                        let state = self.engine.state().load();
+                        let commands = self.engine.commands();
+                        self.switcher
+                            .set_shortcuts_file(which, &path, &state, &commands);
+                        self.picker = None;
+                        return;
+                    }
                 };
                 let command = Command::AddInput { spec, name: None };
                 if let Err(e) = self.engine.commands().send(Source::Ui, command) {
@@ -412,7 +434,7 @@ fn open_dialog(pick: Pick, ctx: egui::Context) -> Option<Picker> {
                     Some("Dossier du replay (un SSD dédié de préférence)")
                 }
                 Pick::ReplayFolder(ReplayFolder::Iso) => Some("Dossier des fichiers ISO"),
-                Pick::GuestFile(_) => None,
+                Pick::GuestFile(_) | Pick::Shortcuts(_) => None,
             };
             if let Some(title) = folder_title {
                 let folder = rfd::FileDialog::new().set_title(title).pick_folder();
@@ -430,6 +452,23 @@ fn open_dialog(pick: Pick, ctx: egui::Context) -> Option<Picker> {
                     .add_filter("PEM", &["pem", "crt", "cer", "key"])
                     .add_filter("Tous les fichiers", &["*"])
                     .pick_file();
+                let _ = tx.send(file);
+                ctx.request_repaint();
+                return;
+            }
+            if let Pick::Shortcuts(which) = pick {
+                let dialog = rfd::FileDialog::new()
+                    .add_filter("Raccourcis de VMA", &["json"])
+                    .add_filter("Tous les fichiers", &["*"]);
+                let file = match which {
+                    ShortcutsFile::Export => dialog
+                        .set_title("Exporter les raccourcis")
+                        .set_file_name("raccourcis-vma.json")
+                        .save_file(),
+                    ShortcutsFile::Import => {
+                        dialog.set_title("Importer des raccourcis").pick_file()
+                    }
+                };
                 let _ = tx.send(file);
                 ctx.request_repaint();
                 return;

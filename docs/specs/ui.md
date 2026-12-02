@@ -411,6 +411,28 @@ Dans les réglages d'un input caméra, SRT ou NDI® (ou d'un input virtuel), sec
 - Tests : `switcher::{a_camera_becomes_ptz_in_its_settings,
   the_ptz_controls_send_their_commands, a_camera_on_air_moves_only_once_confirmed}`.
 
+## Raccourcis clavier (Phase 5, étape 11, [`raccourcis.md`](raccourcis.md))
+- **Réglages → Raccourcis clavier…** ouvre la fenêtre « Raccourcis clavier » (à la place de
+  Réglages, elle est large). En haut : « Globaux (gardés sur cette machine) » ou « Du projet
+  (enregistrés avec lui) ». La liste : touches (« Ctrl+Maj+F1 »), fonction (son libellé et son
+  nom dans l'API), input et valeur, « remplacé par un raccourci du projet » pour un global
+  caché ; par ligne « Modifier », « Monter », « Descendre », « Supprimer ».
+- « Ajouter un raccourci », « Exporter… », « Importer… » (remplace ceux des mêmes touches),
+  « Raccourcis de départ » (globaux : 1–9, Espace, Entrée).
+- **Éditeur** : « Trouver… » puis la touche (Échap annule) ; liste « Fonction » groupée par
+  catégorie ; « Input » (un input du spectacle, par sa clé, ou « Suivre le numéro ») ;
+  « Valeur » (avec ce qu'elle contient) ; « Durée » pour le Fondu ; « Enregistrer le
+  raccourci » grisé tant qu'il manque la touche ou un paramètre ; « Touche déjà utilisée
+  par : … » sans l'interdire.
+- **Déclenchement** : à l'appui (pas la répétition du clavier), pas pendant une saisie de
+  texte ni une capture ; les raccourcis du projet d'une touche, sinon les globaux, dans leur
+  ordre ; une fonction refusée s'affiche dans la barre de messages (« Raccourci F1 : … »),
+  sauf un numéro d'input vide (comme les touches 1–9 l'ont toujours fait).
+- Tests : `switcher::{keyboard_shortcuts, a_shortcut_is_added_and_runs_its_function,
+  functions_on_one_key_run_in_the_list_order, the_projects_shortcut_wins_over_the_global_one,
+  a_held_key_runs_once, shortcuts_are_exported_and_imported}`,
+  `double_click_opens_input_settings_and_typing_does_not_trigger_shortcuts`.
+
 ## Automates (Phase 7C, ADR 0020)
 - **Bouton « Automate »** (icône robot), toujours visible en haut à droite, à gauche de
   « Réglages » : bascule `SetAutomation`. Coupé à chaque démarrage. Survol : ce qu'il fait et

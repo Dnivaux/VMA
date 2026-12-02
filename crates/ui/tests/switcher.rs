@@ -3182,3 +3182,269 @@ fn the_automate_button_and_its_settings() {
         );
     }
 }
+
+/// Réglages → « Raccourcis clavier… ».
+fn open_shortcuts(h: &mut Harness<'_, Rig>) {
+    h.get_by_label("Réglages").click();
+    h.run();
+    click_in_settings(h, "Raccourcis clavier…");
+    assert!(h.query_by_label("Ajouter un raccourci").is_some());
+}
+
+/// Picks `entry` in the combo box labelled `combo` (scrolled to it first).
+fn pick(h: &mut Harness<'_, Rig>, combo: &str, entry: &str) {
+    click_in_settings(h, combo);
+    // An input's entry has the title of its card too: the menu's is the last one.
+    h.get_all_by_label(entry).last().unwrap().scroll_to_me();
+    h.run();
+    h.get_all_by_label(entry).last().unwrap().click();
+    h.run();
+}
+
+/// A shortcut on `key` with `modifiers`, added through the editor: `function` (its entry in
+/// the list) on `input` (its entry), then saved.
+fn add_shortcut(
+    h: &mut Harness<'_, Rig>,
+    modifiers: egui::Modifiers,
+    key: egui::Key,
+    function: &str,
+    input: Option<&str>,
+) {
+    h.get_by_label("Ajouter un raccourci").click();
+    h.run();
+    click_in_settings(h, "Trouver…");
+    h.key_press_modifiers(modifiers, key);
+    h.run();
+    pick(h, "Fonction", function);
+    if let Some(input) = input {
+        pick(h, "Input", input);
+    }
+    click_in_settings(h, "Enregistrer le raccourci");
+}
+
+fn shortcut(
+    key: &str,
+    function: &str,
+    input: Option<vma_engine::ShortcutInput>,
+) -> vma_engine::Shortcut {
+    vma_engine::Shortcut {
+        key: key.into(),
+        ctrl: false,
+        shift: false,
+        alt: false,
+        function: function.into(),
+        input,
+        value: None,
+        duration_ms: None,
+    }
+}
+
+/// E14a: a shortcut added through the editor (key captured with Ctrl, function from the
+/// compat list, input by its key) sends the commands of that compat call; the global list
+/// changed goes to `settings.json` (taken by the caller); capturing the key runs nothing.
+#[test]
+fn a_shortcut_is_added_and_runs_its_function() {
+    let mut h = harness(state());
+    open_shortcuts(&mut h);
+    add_shortcut(
+        &mut h,
+        egui::Modifiers::CTRL,
+        egui::Key::F1,
+        "Overlay 1 : entrer l'input (OverlayInput1In)",
+        Some("3 Couleur"),
+    );
+    assert!(h.state().sent().is_empty(), "capturing Ctrl+F1 ran nothing");
+    assert!(h.query_by_label("Ctrl+F1").is_some(), "listed");
+    let global = h.state_mut().switcher.take_global_shortcuts().unwrap();
+    let key3 = h.state().state.inputs[2].key;
+    assert_eq!(
+        global.last().unwrap(),
+        &vma_engine::Shortcut {
+            ctrl: true,
+            ..shortcut(
+                "F1",
+                "OverlayInput1In",
+                Some(vma_engine::ShortcutInput::Key(key3))
+            )
+        }
+    );
+    assert_eq!(global.len(), 12, "VMA's 11 and the new one");
+    assert!(
+        h.state_mut().switcher.take_global_shortcuts().is_none(),
+        "taken once"
+    );
+    // The window still open, no key being captured: the key runs its shortcut.
+    h.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::F1);
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [Command::OverlayIn {
+            channel: vma_core::OverlayChannel::new(1).unwrap(),
+            input: id(3)
+        }]
+    );
+    // F1 alone is another key.
+    h.key_press(egui::Key::F1);
+    h.run();
+    assert!(h.state().sent().is_empty());
+}
+
+/// E14b: two functions on one key run in the order of the list; « Monter » swaps them.
+#[test]
+fn functions_on_one_key_run_in_the_list_order() {
+    let mut h = harness(state());
+    h.state_mut().switcher.set_global_shortcuts(vec![
+        shortcut(
+            "F2",
+            "PreviewInput",
+            Some(vma_engine::ShortcutInput::Number(2)),
+        ),
+        shortcut("F2", "Cut", None),
+    ]);
+    h.key_press(egui::Key::F2);
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [Command::SetPreview { input: id(2) }, Command::Cut]
+    );
+    open_shortcuts(&mut h);
+    click_button(&h, "Monter", 1);
+    h.run();
+    let global = h.state_mut().switcher.take_global_shortcuts().unwrap();
+    assert_eq!(global[0].function, "Cut");
+    h.key_press(egui::Key::F2);
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [Command::Cut, Command::SetPreview { input: id(2) }]
+    );
+}
+
+/// E14c, E14e: the project's shortcut on a key wins over the global one; the project's list
+/// is edited through the engine (`SetShortcuts`).
+#[test]
+fn the_projects_shortcut_wins_over_the_global_one() {
+    let mut state = state();
+    state
+        .apply(&Command::SetShortcuts {
+            shortcuts: vec![shortcut("Space", "FadeToBlack", None)],
+        })
+        .unwrap();
+    let mut h = harness(state);
+    h.key_press(egui::Key::Space);
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [Command::FadeToBlack],
+        "not the global Cut"
+    );
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [Command::Transition { button: 1 }],
+        "global"
+    );
+
+    open_shortcuts(&mut h);
+    assert!(
+        h.query_by_label("remplacé par un raccourci du projet")
+            .is_some(),
+        "the global Space says so"
+    );
+    h.get_by_label("Du projet (enregistrés avec lui)").click();
+    h.run();
+    add_shortcut(
+        &mut h,
+        egui::Modifiers::NONE,
+        egui::Key::F3,
+        "Démarrer ou arrêter l'enregistrement (StartStopRecording)",
+        None,
+    );
+    let sent = h.state().sent();
+    let [Command::SetShortcuts { shortcuts }] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(
+        shortcuts.as_slice(),
+        [
+            shortcut("Space", "FadeToBlack", None),
+            shortcut("F3", "StartStopRecording", None)
+        ]
+    );
+    assert!(
+        h.state_mut().switcher.take_global_shortcuts().is_none(),
+        "the global list did not change"
+    );
+}
+
+/// E14d: a key held down runs its shortcut once (the keyboard's repeats are not presses).
+#[test]
+fn a_held_key_runs_once() {
+    let mut h = harness(state());
+    h.key_down(egui::Key::Space);
+    for _ in 0..3 {
+        h.event(egui::Event::Key {
+            key: egui::Key::Space,
+            physical_key: None,
+            pressed: true,
+            repeat: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.key_up(egui::Key::Space);
+    h.run();
+    assert_eq!(h.state().sent(), [Command::Cut]);
+}
+
+/// E14g: exported, then imported: the shortcuts of the file replace those on the same keys.
+#[test]
+fn shortcuts_are_exported_and_imported() {
+    let dir = std::env::temp_dir().join(format!("vma-shortcuts-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("raccourcis.json");
+    let mut h = harness(state());
+    let exported = vec![
+        shortcut("Space", "FadeToBlack", None),
+        shortcut("F4", "StartRecording", None),
+    ];
+    let rig = h.state_mut();
+    rig.switcher.set_global_shortcuts(exported.clone());
+    rig.switcher.set_shortcuts_file(
+        vma_ui::ShortcutsFile::Export,
+        &file,
+        &rig.state,
+        &rig.commands,
+    );
+    rig.switcher
+        .set_global_shortcuts(vma_engine::default_shortcuts());
+    rig.switcher.set_shortcuts_file(
+        vma_ui::ShortcutsFile::Import,
+        &file,
+        &rig.state,
+        &rig.commands,
+    );
+    let global = rig.switcher.take_global_shortcuts().unwrap();
+    assert_eq!(global.len(), 12, "9 numbers, Enter, and the two imported");
+    assert!(
+        !global.iter().any(|s| s.function == "Cut"),
+        "Space replaced"
+    );
+    assert_eq!(global[10..], exported[..]);
+    // Not a shortcuts file: nothing changes.
+    std::fs::write(&file, "{}").unwrap();
+    rig.switcher.set_shortcuts_file(
+        vma_ui::ShortcutsFile::Import,
+        &file,
+        &rig.state,
+        &rig.commands,
+    );
+    assert!(rig.switcher.take_global_shortcuts().is_none());
+    h.run();
+    assert!(
+        h.query_by_label_contains("Raccourcis non importés")
+            .is_some()
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

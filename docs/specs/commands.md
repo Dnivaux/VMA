@@ -362,6 +362,21 @@ apportées en codant (à relire) :
   `a_switching_gesture_holds_the_automates_for_the_set_time` (avec rejeu du journal),
   `the_hold_is_kept_in_the_project_not_the_button`.
 
+## Phase 5 — Raccourcis clavier (étape 11, 2026-12-02)
+- `SetShortcuts { shortcuts }` : les raccourcis **du projet** (« locaux »), tous à la fois, dans
+  leur ordre (`State::shortcuts`, gardés dans le projet : `shortcuts`, absent s'il n'y en a
+  pas). Un raccourci : `key` (nom de la touche dans egui : « F1 », « Space », « 1 »…), `ctrl`,
+  `shift`, `alt`, `function` (une fonction de l'API compat, lettres et chiffres seulement),
+  `input` (`{"key": "<GUID>"}` ou `{"number": n}`, n ≥ 1), `value`, `duration_ms`. 500 au
+  plus, textes de 200 caractères au plus. Refus : `InvalidShortcuts`. Réservée à
+  l'opératrice (`OperatorOnly` pour un automate). Les raccourcis **globaux** ne sont pas
+  dans l'état : la fenêtre les garde dans `settings.json`.
+- Un raccourci n'est jamais une commande à lui seul : la fenêtre le change en appel compat
+  (`vma_api::compat::catalogue::resolve_shortcut`) et envoie les commandes obtenues avec
+  l'origine `Ui`. Le garde-fou des automates les compte donc comme les gestes de l'opératrice.
+- Tests : `control::tests::the_shortcuts_are_kept_in_the_project`,
+  `shortcuts::tests::*`.
+
 ## Critères d'acceptation
 | Critère | Test |
 |---|---|

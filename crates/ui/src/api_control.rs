@@ -17,6 +17,9 @@ use crate::switcher::ApiView;
 struct Settings {
     api: ApiSettings,
     guests: GuestSettings,
+    /// The global keyboard shortcuts (`raccourcis.md`); absent: VMA's own of a first start.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shortcuts: Option<Vec<vma_engine::Shortcut>>,
 }
 
 /// The APIs and their settings.
@@ -24,6 +27,7 @@ pub struct ApiControl {
     api: Option<Api>,
     settings: ApiSettings,
     guest_settings: GuestSettings,
+    shortcuts: Option<Vec<vma_engine::Shortcut>>,
     /// `settings.json` of VMA's folder.
     path: PathBuf,
     /// `false`: `--no-api`.
@@ -75,6 +79,12 @@ impl ApiControl {
             api: None,
             settings: settings.api,
             guest_settings: settings.guests,
+            shortcuts: settings.shortcuts.map(|list| {
+                list.into_iter()
+                    .filter(vma_engine::Shortcut::is_valid)
+                    .take(vma_engine::MAX_SHORTCUTS)
+                    .collect()
+            }),
             path,
             enabled,
             commands,
@@ -150,10 +160,24 @@ impl ApiControl {
         self.restart();
     }
 
+    /// The global keyboard shortcuts (a first start: VMA's own).
+    pub fn shortcuts(&self) -> Vec<vma_engine::Shortcut> {
+        self.shortcuts
+            .clone()
+            .unwrap_or_else(vma_engine::default_shortcuts)
+    }
+
+    /// The global shortcuts changed: saved (nothing restarts).
+    pub fn apply_shortcuts(&mut self, shortcuts: Vec<vma_engine::Shortcut>) {
+        self.shortcuts = Some(shortcuts);
+        self.save();
+    }
+
     fn save(&self) {
         let text = serde_json::to_vec_pretty(&Settings {
             api: self.settings,
             guests: self.guest_settings.clone(),
+            shortcuts: self.shortcuts.clone(),
         });
         let saved = text
             .map_err(std::io::Error::other)

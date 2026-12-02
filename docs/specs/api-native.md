@@ -105,7 +105,7 @@ Les commandes d'un automate sont journalisées avec `"source": {"automate": 3}` 
   `state.automation.hold_secs` secondes (30 par défaut) ; la fin est
   `state.automation.held_until_ms` (heure UTC en ms) ;
 - `only the operator may do this` : `SetAutomation`, `SetAutomationHold`, `AutomateJoined`,
-  `AutomateLeft`.
+  `AutomateLeft`, `SetShortcuts`.
 
 Une commande refusée n'est pas gardée : l'automate décide de nouveau quand l'état change. Quand
 la connexion se ferme (ou tombe), l'automate disparaît de l'état.

@@ -1,6 +1,6 @@
 # Raccourcis clavier configurables (Phase 5, étape 11 ; critère E14)
 
-**Statut** : proposée le 2026-12-02, à valider (questions § 6).
+**Statut** : validée le 2026-12-02 (Q1–Q3 : les recommandations) ; faite le même jour (§ 7).
 
 Le mainteneur a décidé (2026-12-02) de prendre pour base les raccourcis **tels que la
 documentation publique de la référence les décrit**, au lieu d'attendre la liste de la
@@ -92,3 +92,23 @@ Global Shortcuts », « Assigning Multiple Functions to a single Shortcut », «
   lettres seules.
 - **Q3 — Format d'import / export.** **Recommandé** : JSON propre à VMA ; pas de lecture des
   modèles de la référence.
+
+## 7. Fait (2026-12-02)
+- **Moteur** : `vma_engine::Shortcut` / `ShortcutInput`, `State::shortcuts`,
+  `Command::SetShortcuts` (réservée à l'opératrice), champ `shortcuts` du projet (absent
+  s'il est vide ; les anciens projets s'ouvrent). [`commands.md`](commands.md).
+- **API compat** : `compat::catalogue` (plus de 130 fonctions, catégories, paramètres lus,
+  exemple de valeur), `shortcut_call`, `resolve_shortcut`. Un test vérifie que `resolve`
+  connaît chaque fonction du catalogue avec les paramètres annoncés, et qu'un paramètre
+  obligatoire absent est signalé.
+- **Fenêtre** : `switcher/shortcuts.rs` ([`ui.md`](ui.md)) ; les globaux dans `settings.json`
+  (`ApiControl::shortcuts` / `apply_shortcuts`), ceux de départ tant que le fichier n'en a
+  pas.
+- **Fichier d'export** : `{"format": "vma-raccourcis", "version": 1, "shortcuts": [...]}`.
+  Un input visé par sa clé ne se retrouve que dans le même projet : pour passer d'une
+  émission à l'autre, « Suivre le numéro ».
+- **Ctrl** : Ctrl, ou la touche Commande de macOS.
+- **Écart d'implémentation** : « Raccourcis clavier… » ouvre sa fenêtre à la place de
+  Réglages (la référence en fait un onglet des réglages).
+- Checklist : [`phase5-raccourcis.md`](../manual-tests/phase5-raccourcis.md) (vrai clavier,
+  AZERTY, Windows).
