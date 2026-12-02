@@ -56,6 +56,10 @@ egui-lucide = "0.2"                                          # MIT AND ISC
 egui_extras = { version = "0.37", default-features = false, features = ["svg"] } # MIT OR Apache-2.0
 # Already under eframe; used directly to run its event loop and list the screens.
 winit = { version = "0.30", default-features = false }       # Apache-2.0
+# QR code of a guest's link (7B); no image dependency.
+qrcode = { version = "0.15", default-features = false, features = ["std"] } # MIT OR Apache-2.0
+# Reads the QR codes back in the UI tests (tests only).
+rqrr = { version = "0.11", default-features = false }        # (MIT OR Apache-2.0) AND ISC
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot"] } # MIT OR Apache-2.0 (tests only; wgpu + snapshot: headless screenshots, dify MIT, image MIT OR Apache-2.0, open MIT, tempfile MIT OR Apache-2.0)
 crossbeam-channel = "0.5"                                    # MIT OR Apache-2.0
 arc-swap = "1.9"                                             # MIT OR Apache-2.0

@@ -3028,6 +3028,28 @@ fn a_guest_link_is_copied_renewed_or_revoked() {
     );
 }
 
+/// 7B, checklist: « QR code » shows the link as a QR code to scan with the guest's phone, and
+/// hides it again.
+#[test]
+fn a_guest_link_is_shown_as_a_qr_code() {
+    let (state, _, _, number) = guest_state();
+    let mut h = harness(state);
+    open_settings(&mut h, number);
+    let qr = "QR code du lien de l'invité";
+    assert!(h.query_by_label(qr).is_none(), "hidden at first");
+    h.get_by_label("QR code").click();
+    h.run();
+    let code = h.get_by_label(qr).rect();
+    assert!(
+        code.width() >= 200.0 && code.width() == code.height(),
+        "{code:?}"
+    );
+    h.get_by_label("QR code").click();
+    h.run();
+    assert!(h.query_by_label(qr).is_none(), "hidden again");
+    assert!(h.state().sent().is_empty(), "nothing sent to the engine");
+}
+
 /// ADR 0019, question A: Réglages → Invités à distance sets the operator's certificate (its
 /// files from the dialog, the name in the links), applied once complete; the links then give
 /// that name, without the self-signed certificate's warning.

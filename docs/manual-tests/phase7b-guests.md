@@ -14,13 +14,13 @@ voient qu'ici.
 ne passe que par le réseau local.
 
 ## Matériel
-- [ ] Machine VMA : `…` (Linux / Windows), adresse sur le réseau local : `…`
-- [ ] Réseau : Wi-Fi / câble, même réseau pour tous les appareils (pas un réseau « invités »
+- [x] Machine VMA : `…` (Linux / Windows), adresse sur le réseau local : `…`
+- [x] Réseau : Wi-Fi / câble, même réseau pour tous les appareils (pas un réseau « invités »
   qui isole les appareils les uns des autres)
-- [ ] Téléphone Android, Chrome : modèle `…`, version `…`
-- [ ] iPhone ou iPad, Safari : modèle `…`, version d'iOS `…`
-- [ ] Ordinateur, Firefox ou Chrome : `…`
-- [ ] OBS Studio 30 ou plus récent (sortie WHIP) : version `…`
+- [x] Téléphone Android, Chrome : modèle `Samsung S24 ultra`
+- [x] iPhone ou iPad, Safari : modèle `iphone 13 mini`, version d'iOS '26'
+- [x] Ordinateur, Firefox ou Chrome : `…`
+- [x] OBS Studio 30 ou plus récent (sortie WHIP) : version `…`
 - [ ] Un casque pour au moins un invité
 
 ## Préparer un invité
@@ -29,9 +29,17 @@ ne passe que par le réseau local.
 - [ ] Le lien commence par `https://<adresse de la machine sur le réseau>:8443/invite/` ;
   ce n'est ni `127.0.0.1` ni une adresse d'une autre interface (VPN, Docker). Noter
   l'adresse affichée : `…`
-- [ ] « Copier le lien », puis l'envoyer au téléphone (message, courriel, QR code).
+- [ ] « Copier le lien », puis l'envoyer au téléphone (message, courriel). 2026-12-02 :
+  « le copier le lien ne fonctionne pas » → corrigé (la fenêtre n'avait pas le
+  presse-papiers) ; à revoir : coller le lien ailleurs, il arrive entier.
+- [ ] « QR code » (demandé le 2026-12-02) : le code apparaît sous le lien ; l'appareil photo
+  du téléphone le lit et propose d'ouvrir le lien. « QR code » de nouveau : il disparaît.
 - [ ] Windows : au premier invité, le pare-feu demande d'autoriser VMA. Accepter pour les
   réseaux privés. Noter ce qui se passe si on refuse.
+- [ ] Linux avec un pare-feu (ufw, firewalld) : rien ne s'affiche, le port 8443 est refusé
+  sans bruit et la page ne s'ouvre pas sur le téléphone. L'ouvrir au réseau local, par
+  exemple `sudo ufw allow from 192.168.1.0/24 to any port 8443 proto tcp`. Noter si l'image
+  et le son passent ensuite sans ouvrir d'UDP.
 
 ## Rejoindre (à faire sur chaque navigateur)
 - [ ] Ouvrir le lien : le navigateur avertit que le certificat n'est pas reconnu. L'accepter,
