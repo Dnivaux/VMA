@@ -48,6 +48,7 @@ vma-auto = { path = "crates/auto" }
 wgpu = "30.0"                                                # MIT OR Apache-2.0
 egui = "0.37"                                                # MIT OR Apache-2.0
 eframe = { version = "0.37", default-features = false }      # MIT OR Apache-2.0
+# eframe's « clipboard » (the app enables it): arboard MIT OR Apache-2.0, smithay-clipboard MIT.
 egui-wgpu = "0.37"                                           # MIT OR Apache-2.0
 # Lucide icons of the UI (ADR 0011): crate MIT, icon artwork ISC (Feather-derived subset MIT).
 egui-lucide = "0.2"                                          # MIT AND ISC

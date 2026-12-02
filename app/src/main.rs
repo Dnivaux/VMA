@@ -869,6 +869,19 @@ mod tests {
     use super::*;
     use vma_engine::{Command, Event, FullscreenSpec, OutputSpec};
 
+    /// eframe's window copies to the system clipboard: without its « clipboard » feature (the
+    /// workspace takes eframe without its defaults), « Copier le lien » copied nothing, on
+    /// Linux and Windows alike (found in the 7B manual test, 2026-12-02).
+    #[test]
+    fn the_window_copies_to_the_clipboard() {
+        let manifest = include_str!("../Cargo.toml");
+        let eframe = manifest
+            .lines()
+            .find(|line| line.starts_with("eframe "))
+            .unwrap();
+        assert!(eframe.contains("\"clipboard\""), "{eframe}");
+    }
+
     /// The engine dates its ticks on the clock of the pipelines, as `vma-io` dates the sound
     /// (without it, no input is ever heard: found in the manual test of 2026-11-03).
     #[test]
