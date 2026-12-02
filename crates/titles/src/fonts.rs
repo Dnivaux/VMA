@@ -8,7 +8,7 @@ use skrifa::{FontRef, MetadataProvider as _};
 
 /// A font of a [`Fonts`] set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct FontId(pub(crate) u16);
+pub struct FontId(pub u16);
 
 /// The fonts in the binary, by the name a template gives.
 pub const BUILTIN: [(&str, &[u8]); 6] = [

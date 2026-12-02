@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+vma-titles.workspace = true
 skrifa.workspace = true
 ab_glyph_rasterizer.workspace = true
 epaint_default_fonts.workspace = true
@@ -19,7 +20,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 pollster.workspace = true
-vma-titles.workspace = true
 image.workspace = true
 
 [lints]

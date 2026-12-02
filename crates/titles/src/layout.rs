@@ -130,6 +130,11 @@ fn shape(fonts: &Fonts, font: FontId, text: &str, px: f32) -> Shaped {
     }
 }
 
+/// The width of `text` in `font` at `px` pixels, shaped (its advance).
+pub fn advance(fonts: &Fonts, font: FontId, text: &str, px: f32) -> f32 {
+    shape(fonts, font, text, px).width
+}
+
 /// The longest start of `text` that fits `width` with « … » after it.
 fn ellipsised(fonts: &Fonts, font: FontId, text: &str, px: f32, width: f32) -> Shaped {
     let chars: Vec<(usize, char)> = text.char_indices().collect();

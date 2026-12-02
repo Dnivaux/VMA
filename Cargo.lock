@@ -5666,9 +5666,12 @@ name = "vma-titles"
 version = "0.0.1"
 dependencies = [
  "ab_glyph_rasterizer",
+ "bytemuck",
  "epaint_default_fonts",
  "harfrust",
  "image",
+ "serde",
+ "serde_json",
  "skrifa",
  "thiserror 2.0.21",
  "tracing",

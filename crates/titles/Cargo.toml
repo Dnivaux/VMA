@@ -9,6 +9,10 @@ publish.workspace = true
 # The fonts in `fonts/` are under the SIL Open Font Licence 1.1 (`fonts/OFL.txt`).
 
 [dependencies]
+bytemuck.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+image.workspace = true
 skrifa.workspace = true
 harfrust.workspace = true
 ab_glyph_rasterizer.workspace = true
@@ -17,7 +21,6 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-image.workspace = true
 skrifa.workspace = true
 
 [lints]
