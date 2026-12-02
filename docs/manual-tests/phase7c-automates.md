@@ -11,6 +11,10 @@ ADR 0020, [`api-native.md`](../specs/api-native.md) (`/automate`).
 le paquet Windows (« Ouvrir VMA », puis « Realisateur au son »). Pour chaque case, noter ce
 qui a été vu, surtout quand ça ne va pas.
 
+> **⏸ Reportée (2026-12-02, décision du mainteneur)** : pas encore le matériel (micros pour
+> chaque personne, caméras). À faire dès qu'il est disponible ; d'ici là, G10 (voix
+> synthétiques), l'essai de bout en bout contre l'API et le soak G11 couvrent seuls la 7C.
+
 ## Matériel
 - [ ] Machine VMA : `…` (Linux / Windows)
 - [ ] 2 ou 3 micros (USB, ou interface audio), un par personne : `…`

@@ -10,6 +10,10 @@ mainteneur, 2026-11-19), quand une caméra est disponible.
 case ce qui a été vu, surtout quand ça ne va pas : les écarts des fabricants ne se voient
 qu'ici.
 
+> **⏸ Reportée (2026-12-02, décision du mainteneur)** : pas encore de caméra PTZ. À faire
+> dès qu'une caméra est disponible ; d'ici là, la caméra simulée (CI, soak G11) couvre seule
+> la Phase 7A.
+
 ## Matériel
 - [ ] Caméra : marque et modèle `…`, version du micrologiciel `…`
 - [ ] Protocole annoncé par sa documentation : VISCA over IP (UDP 52381) / VISCA sur TCP

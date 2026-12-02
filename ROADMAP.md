@@ -384,6 +384,11 @@ désormais à ce moment, une fois (décision du mainteneur, ADR 0018 § 7). CI v
 | 7A.5 | API native (JSON) et compat (22 fonctions PTZ de la référence) (G5 ; Companion : checklist à la fin) | ✅ |
 | 7A.6 | Soak 20 min (G11) ✅ ; checklist sur vraie caméra à la fin, avec la partenaire ; **revue** | arrêt pour revue |
 
+#### Tests ignorés / manuels (7A)
+| Test | Raison |
+|---|---|
+| [`phase7a-ptz.md`](docs/manual-tests/phase7a-ptz.md) | ⏸ Checklist sur vraie caméra PTZ (connexion, mouvements, préréglages, inputs virtuels, pannes, API, Companion) : reportée le 2026-12-02 par le mainteneur, pas encore de caméra PTZ ; la caméra simulée (CI, soak G11) couvre seule la 7A d'ici là |
+
 ### 7B — Invités à distance
 Commencée le 2026-11-28 à la demande du mainteneur, sans attendre la revue de 7A (la checklist sur
 vraie caméra et le module Companion restent pour la fin).
@@ -423,5 +428,5 @@ vrais appareils avec la partenaire).
 #### Tests ignorés / manuels (7C)
 | Test | Raison |
 |---|---|
-| [`phase7c-automates.md`](docs/manual-tests/phase7c-automates.md) | Checklist sur de vrais micros et de vraies voix (seuils, diaphonie, interjections, garde-fou vu par l'opératrice) : il faut des personnes et des micros |
+| [`phase7c-automates.md`](docs/manual-tests/phase7c-automates.md) | ⏸ Checklist sur de vrais micros et de vraies voix (seuils, diaphonie, interjections, garde-fou vu par l'opératrice) : il faut des personnes et des micros ; reportée le 2026-12-02 par le mainteneur, pas encore le matériel |
 | G10 sur de vraies voix | Le test G10 de la CI (`vma-auto::g10`) utilise trois voix synthétiques (syllabes, pauses, diaphonie, bruit de fond) : aucun enregistrement de personne dans le dépôt. Des enregistrements faits avec l'accord des personnes (checklist) pourront le compléter |
