@@ -368,6 +368,13 @@ Spec et plan **validés le 2026-11-11** : [`phase-6.md`](docs/specs/phase-6.md) 
 - **Matériel** (PTZ, micros, caméras pour les checklists) : plus tard.
 - **Préparer une version** (soaks d'1 h, numéro, CHANGELOG, paquets) : à la fin.
 
+## Phase 8 — Titres natifs et contrôleur web · *spec proposée (2026-12-02), à valider*
+Spec et plan : [`phase-8.md`](docs/specs/phase-8.md) : **8A titres natifs** (input Titre sans
+CEF : bandeau, titre, score avec chrono, chrono, défilant ; champs, préréglages, animations,
+sources CSV / JSON, fonctions compat des titres) **→ 8B contrôleur web** (tablette :
+Raccourcis, Mélangeur, Titres, Tally ; lien en QR code), critères H1–H14 ; questions Q1–Q8.
+
+
 ## Phase 7 — Caméras PTZ, invités à distance, automatisation · *spec validée (2026-11-19), 7A, 7B et 7C : arrêt pour revue*
 Demandée par le mainteneur le 2026-11-19 (hors MVP au BRIEF). Spec et plan :
 [`phase-7.md`](docs/specs/phase-7.md) : trois sous-phases revues séparément, **7A PTZ par
