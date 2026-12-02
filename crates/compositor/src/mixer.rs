@@ -28,6 +28,8 @@ pub enum Source<'a> {
     },
     /// A picture of an input, converted and, if its size differs, fitted (letterbox black).
     Frame(&'a InputFrame),
+    /// A native title (ADR 0021), drawn at the layer's size, transparent around it.
+    Title(&'a crate::title::TitleLayer),
 }
 
 /// Where a mix is computed.
@@ -461,6 +463,10 @@ impl Mixer {
             }
             Source::Frame(input) => {
                 input.encode_layer(encoder, layer, self.program.resolution(), letterbox);
+                return;
+            }
+            Source::Title(title) => {
+                title.encode_layer(encoder, layer);
                 return;
             }
             Source::Black => wgpu::Color::BLACK,

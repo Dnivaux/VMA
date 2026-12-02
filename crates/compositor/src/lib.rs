@@ -10,6 +10,7 @@
 //!   Y'CbCr BT.709 limited range 4:2:0 (NV12 planes) for the encoders.
 //! - [`thumbnails`]: every input drawn into its cell of a thumbnail atlas.
 //! - [`multiview`]: Preview, Program and the inputs in one picture (ADR 0014).
+//! - [`title`]: native titles (ADR 0021), drawn into a layer by one instanced pass.
 //! - [`TestPattern`], plus helpers to create a headless device and read a texture back
 //!   (tests only).
 //!
@@ -36,6 +37,7 @@ mod shrink;
 mod target;
 mod test_pattern;
 pub mod thumbnails;
+pub mod title;
 
 pub use error::CompositorError;
 pub use frame::{FrameError, FramePipelines, InputFrame, Plane, fit_rect};
@@ -44,6 +46,7 @@ pub use output::{CHROMA_FORMAT, LUMA_FORMAT, OutputLook, OutputStage};
 pub use shrink::Shrink;
 pub use target::RenderTarget;
 pub use test_pattern::{TEST_PATTERN_PERIOD_FRAMES, TestPattern};
+pub use title::{TitleFrame, TitleInstance, TitleLayer, TitleRenderer};
 
 /// Texture format of every Program / Preview texture.
 ///

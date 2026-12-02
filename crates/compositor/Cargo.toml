@@ -19,6 +19,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 pollster.workspace = true
+vma-titles.workspace = true
 image.workspace = true
 
 [lints]

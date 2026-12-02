@@ -5539,6 +5539,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "vma-core",
+ "vma-titles",
  "wgpu",
 ]
 
