@@ -5571,6 +5571,7 @@ dependencies = [
  "vma-core",
  "vma-ptz",
  "vma-replay",
+ "vma-titles",
  "wgpu",
 ]
 
