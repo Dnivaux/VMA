@@ -1,0 +1,24 @@
+[package]
+name = "vma-titles"
+description = "Native titles (Phase 8A, ADR 0021): fonts, text shaping and layout, glyph atlas; no GPU, no network."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# The fonts in `fonts/` are under the SIL Open Font Licence 1.1 (`fonts/OFL.txt`).
+
+[dependencies]
+skrifa.workspace = true
+harfrust.workspace = true
+ab_glyph_rasterizer.workspace = true
+epaint_default_fonts.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+image.workspace = true
+skrifa.workspace = true
+
+[lints]
+workspace = true

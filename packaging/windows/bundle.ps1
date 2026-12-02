@@ -115,6 +115,7 @@ Copy-Item (Join-Path $repo 'docs\manual-tests\images\vma-interface-2026-11-11.pn
 Copy-Item (Join-Path $repo 'LICENSE-MIT') (Join-Path $licences 'VMA-MIT.txt')
 Copy-Item (Join-Path $repo 'LICENSE-APACHE') (Join-Path $licences 'VMA-Apache-2.0.txt')
 Copy-Item (Join-Path $here 'LGPL-2.1.txt'), (Join-Path $here 'MPL-2.0.txt') $licences
+Copy-Item (Join-Path $repo 'crates\titles\fonts\OFL.txt') (Join-Path $licences 'Barlow-OFL-1.1.txt')
 if (Test-Path (Join-Path $gst 'share\licenses')) {
     Copy-Item -Recurse (Join-Path $gst 'share\licenses') (Join-Path $licences 'GStreamer')
 }
@@ -136,6 +137,8 @@ $notice = @(
     'Aucun plugin sous GPL n''est inclus. Plugin NDI® (gst-plugin-ndi, dans vma.exe) : MPL-2.0',
     '(MPL-2.0.txt) ; le runtime NDI® n''est pas fourni. NDI® is a registered trademark of Vizrt NDI AB.',
     'Runtime Visual C++ (vcruntime, msvcp) : fichiers redistribuables de Microsoft.',
+    'Polices des titres : Barlow (SIL Open Font License 1.1, Barlow-OFL-1.1.txt) ; Ubuntu Light',
+    '(Ubuntu Font Licence 1.0, avec egui).',
     '',
     'Plugins GStreamer inclus (nom, fichier, licence déclarée) :'
 )

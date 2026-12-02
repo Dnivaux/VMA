@@ -379,7 +379,8 @@ H1–H15. IA pour concevoir les overlays : plus tard, avec un éditeur graphique
 
 | Étape | Contenu | Statut |
 |---|---|---|
-| 8A.1 | [ADR 0021](docs/adr/0021-titres-natifs.md) (format des modèles en JSON, texte : `harfrust` + `skrifa` + atlas de glyphes sur `vma-titles`, rendu par instances et animations dans le shader, chronos calculés depuis *n*, polices, sources sur `vma-data`) | proposé le 2026-12-02, questions A–C à valider |
+| 8A.1 | [ADR 0021](docs/adr/0021-titres-natifs.md) (format des modèles en JSON, texte : `harfrust` + `skrifa` + atlas de glyphes sur `vma-titles`, rendu par instances et animations dans le shader, chronos calculés depuis *n*, polices, sources sur `vma-data`) | ✅ accepté le 2026-12-02 (A–C : les recommandations) |
+| 8A.2 | Texte : crate `vma-titles` (polices Barlow OFL + Ubuntu Light dans le binaire, police de l'opératrice ; mise en forme `harfrust` : crénage, ligatures ; glyphes `skrifa` + `ab_glyph_rasterizer` dans un atlas `R8` 2048² par étagères, zones à recopier ; mise en page : réduction jusqu'à 50 % puis « … », coupe, retour à la ligne, majuscules accentuées, alignements, pixels entiers) ; golden `tests/golden/titles_text.png` (relue) ; 7 tests | ✅ |
 
 
 ## Phase 7 — Caméras PTZ, invités à distance, automatisation · *spec validée (2026-11-19), 7A, 7B et 7C : arrêt pour revue*

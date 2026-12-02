@@ -16,6 +16,7 @@ members = [
     "crates/project",
     "crates/ui",
     "crates/auto",
+    "crates/titles",
 ]
 default-members = ["app"]
 
@@ -43,6 +44,7 @@ vma-api = { path = "crates/api" }
 vma-replay = { path = "crates/replay" }
 vma-ptz = { path = "crates/ptz" }
 vma-auto = { path = "crates/auto" }
+vma-titles = { path = "crates/titles" }
 
 # External crates — licence noted for each (rule 2.6). Enforced by deny.toml.
 wgpu = "30.0"                                                # MIT OR Apache-2.0
@@ -101,6 +103,8 @@ memmap2 = "0.9"                                              # MIT OR Apache-2.0
 # rasteriser, and the UI's font (Ubuntu: Ubuntu Font Licence 1.0).
 skrifa = "0.44"                                              # MIT OR Apache-2.0 (already under egui)
 ab_glyph_rasterizer = "0.1"                                  # Apache-2.0
+# Text shaping of the native titles (ADR 0021): kerning, ligatures; already under egui.
+harfrust = "0.12"                                            # MIT
 epaint_default_fonts = "0.37"                                # (MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0
 # Control APIs (ADR 0012): their own runtime, two threads, never the render thread.
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util"] } # MIT
