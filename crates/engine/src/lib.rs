@@ -29,6 +29,7 @@ mod render;
 mod replay;
 mod sequence;
 mod sequencer;
+mod shortcuts;
 mod sources;
 mod state;
 mod stats;
@@ -89,6 +90,7 @@ pub use sequence::{
     RING as STINGER_RING, Refused, SequenceStats, SequenceStatsSnapshot, StingerSink,
 };
 pub use sequencer::{Composition, OnAir, OverlayShown, RenderFeedback, Sequencer, StingerShown};
+pub use shortcuts::{MAX_SHORTCUT_TEXT, MAX_SHORTCUTS, Shortcut, ShortcutInput, default_shortcuts};
 pub use state::{
     AudioState, BusState, Ending, Event, FadeToBlack, Format, HtmlAction, InputAudio, InputState,
     InputStatus, IoRequest, MAX_INPUTS, MAX_NAME_CHARS, Monitor, OutputState, OutputStatus,

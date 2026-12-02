@@ -383,6 +383,11 @@ pub enum Command {
     SetAutomationHold {
         secs: u32,
     },
+    /// The project's own keyboard shortcuts (`raccourcis.md`), all at once, in their order.
+    /// Operator only.
+    SetShortcuts {
+        shortcuts: Vec<crate::shortcuts::Shortcut>,
+    },
     /// The API reports a new automate's connection (`since_ms`: its UTC wall-clock time).
     AutomateJoined {
         id: crate::automation::AutomateId,

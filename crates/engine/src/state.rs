@@ -438,6 +438,11 @@ pub enum Rejection {
     InvalidAutomateName,
     #[error("hold of {0} s is out of range (1–600 s)")]
     HoldOutOfRange(u32),
+    #[error(
+        "invalid keyboard shortcuts (at most {} well-formed ones)",
+        crate::shortcuts::MAX_SHORTCUTS
+    )]
+    InvalidShortcuts,
     #[error("the data for the page is not valid JSON: {0}")]
     InvalidJson(String),
     #[error("another input already has the key {0}")]
@@ -852,6 +857,10 @@ pub struct State {
     /// The « Automate » button, the operator's hold, the connected automates (ADR 0020).
     #[serde(default)]
     pub automation: crate::automation::AutomationState,
+    /// The project's own keyboard shortcuts (« local »; the global ones are the window's),
+    /// in their order: several on a key run in this order (`raccourcis.md`).
+    #[serde(default)]
+    pub shortcuts: Vec<crate::shortcuts::Shortcut>,
     next_input: u32,
     next_transition: u64,
     next_output: u32,
@@ -929,6 +938,7 @@ impl State {
             replay: crate::replay::ReplayState::default(),
             ptz_held: None,
             automation: crate::automation::AutomationState::default(),
+            shortcuts: Vec::new(),
             next_input: 1,
             next_transition: 1,
             next_output: Self::DEFAULT_RECORDING.0 + 1,
@@ -1363,6 +1373,16 @@ impl State {
                 if !enabled {
                     a.held_until_ms = None;
                 }
+                Ok(Change::from(changed))
+            }
+            Command::SetShortcuts { shortcuts } => {
+                if shortcuts.len() > crate::shortcuts::MAX_SHORTCUTS
+                    || !shortcuts.iter().all(crate::shortcuts::Shortcut::is_valid)
+                {
+                    return Err(Rejection::InvalidShortcuts);
+                }
+                let changed = self.shortcuts != *shortcuts;
+                self.shortcuts.clone_from(shortcuts);
                 Ok(Change::from(changed))
             }
             Command::SetAutomationHold { secs } => {
@@ -2498,6 +2518,12 @@ impl State {
                 secs: project.automation_hold_secs,
             },
             "Automate".into(),
+        ));
+        settings.push((
+            Command::SetShortcuts {
+                shortcuts: project.shortcuts.clone(),
+            },
+            "Raccourcis".into(),
         ));
         let replay = &project.replay;
         let inputs = |at: &[usize]| {

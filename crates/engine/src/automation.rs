@@ -112,6 +112,7 @@ pub fn is_operator_only(command: &Command) -> bool {
         command,
         Command::SetAutomation { .. }
             | Command::SetAutomationHold { .. }
+            | Command::SetShortcuts { .. }
             | Command::AutomateJoined { .. }
             | Command::AutomateLeft { .. }
     )

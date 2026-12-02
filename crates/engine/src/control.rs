@@ -1174,6 +1174,86 @@ mod tests {
         );
     }
 
+    /// E14e: the project's own shortcuts (inputs by their keys) are kept by the project; an
+    /// older project has none; ill-formed ones are refused, and an automate cannot set them.
+    #[test]
+    fn the_shortcuts_are_kept_in_the_project() {
+        use crate::shortcuts::{Shortcut, ShortcutInput};
+        let mut state = State::new(Format {
+            rate: FrameRate::FPS_50,
+            resolution: Resolution::HD_1080,
+        });
+        state
+            .apply(&Command::AddInput {
+                spec: InputSpec::Color {
+                    color: vma_core::Rgb8::new(1, 2, 3),
+                },
+                name: None,
+            })
+            .unwrap();
+        let key = state.inputs[0].key;
+        let shortcut = Shortcut {
+            key: "F1".into(),
+            ctrl: true,
+            shift: false,
+            alt: false,
+            function: "OverlayInput1In".into(),
+            input: Some(ShortcutInput::Key(key)),
+            value: None,
+            duration_ms: None,
+        };
+        let shortcuts = vec![
+            shortcut.clone(),
+            crate::shortcuts::default_shortcuts()[9].clone(),
+        ];
+        state
+            .apply(&Command::SetShortcuts {
+                shortcuts: shortcuts.clone(),
+            })
+            .unwrap();
+        let project = state.project();
+        assert_eq!(project.shortcuts, shortcuts);
+        let mut other = State::new(state.format);
+        other
+            .apply(&Command::LoadProject {
+                project: Box::new(project),
+            })
+            .unwrap();
+        assert_eq!(other.shortcuts, shortcuts);
+        assert_eq!(
+            other.inputs[0].key, key,
+            "the input keeps the key it is named by"
+        );
+        // An older project has none.
+        let mut bare = state.clone();
+        bare.apply(&Command::SetShortcuts { shortcuts: vec![] })
+            .unwrap();
+        let json = serde_json::to_string(&bare.project()).unwrap();
+        assert!(!json.contains("shortcuts"), "{json}");
+        let back: crate::project::ProjectSnapshot = serde_json::from_str(&json).unwrap();
+        assert!(back.shortcuts.is_empty());
+        // Ill-formed, or too many: refused, nothing changed.
+        let bad = Shortcut {
+            function: "Cut&Input=1".into(),
+            ..shortcut.clone()
+        };
+        assert_eq!(
+            state.apply(&Command::SetShortcuts {
+                shortcuts: vec![bad]
+            }),
+            Err(crate::Rejection::InvalidShortcuts)
+        );
+        let many = vec![shortcut; crate::shortcuts::MAX_SHORTCUTS + 1];
+        assert_eq!(
+            state.apply(&Command::SetShortcuts { shortcuts: many }),
+            Err(crate::Rejection::InvalidShortcuts)
+        );
+        assert_eq!(state.shortcuts, shortcuts);
+        assert!(crate::automation::is_operator_only(
+            &Command::SetShortcuts { shortcuts: vec![] }
+        ));
+    }
+
     #[test]
     fn a_lost_gpu_is_journaled_and_finalises_the_outputs_after_the_grace() {
         // B14 (ADR 0006 § 7), control side, in simulated time.

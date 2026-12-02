@@ -49,6 +49,9 @@ pub struct ProjectSnapshot {
     /// the « Automate » button itself is never saved).
     #[serde(default = "default_hold_secs")]
     pub automation_hold_secs: u32,
+    /// The project's own keyboard shortcuts (`raccourcis.md`); inputs by their keys.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shortcuts: Vec<crate::shortcuts::Shortcut>,
 }
 
 fn default_hold_secs() -> u32 {
@@ -186,6 +189,7 @@ impl State {
             ftb_ms: self.ftb.duration_ms,
             multiview: self.multiview.clone(),
             automation_hold_secs: self.automation.hold_secs,
+            shortcuts: self.shortcuts.clone(),
             replay: {
                 let replay = &self.replay;
                 let positions = |ids: &[vma_core::InputId]| {
