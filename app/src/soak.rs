@@ -404,6 +404,15 @@ fn run(
     } else {
         None
     };
+    // 8A, H15: four titles in the overlays for the whole run.
+    let titles_load = if options.titles_load {
+        Some(crate::titles_load::TitlesLoad::start(
+            soak.commands.clone(),
+            soak.state.clone(),
+        )?)
+    } else {
+        None
+    };
     // 7B, G11: two guests and their returns for the whole run.
     let guest_load = if options.guest_load {
         Some(crate::guest_load::GuestLoad::start(
@@ -684,6 +693,7 @@ fn run(
     let api_load = api_load.map(crate::api_load::ApiLoad::finish);
     let replay_load = replay_load.map(crate::replay_load::ReplayLoad::finish);
     let ptz_load = ptz_load.map(crate::ptz_load::PtzLoad::finish);
+    let titles_load = titles_load.map(crate::titles_load::TitlesLoad::finish);
     let auto_load = auto_load.map(crate::auto_load::AutoLoad::finish);
     // The guests stay connected until the report is written.
     let (guest_load, guests_online) = guest_load.map(crate::guest_load::GuestLoad::finish).unzip();
@@ -711,6 +721,7 @@ fn run(
         api_load: api_load.as_ref(),
         replay_load: replay_load.as_ref(),
         ptz_load: ptz_load.as_ref(),
+        titles_load: titles_load.as_ref(),
         guest_load: guest_load.as_ref(),
         auto_load: auto_load.as_ref(),
     };
@@ -764,6 +775,7 @@ struct Run<'a> {
     api_load: Option<&'a crate::api_load::ApiLoadReport>,
     /// `--ptz-load`: what the simulated PTZ camera received (7A, G11).
     ptz_load: Option<&'a crate::ptz_load::PtzLoadReport>,
+    titles_load: Option<&'a crate::titles_load::TitlesLoadReport>,
     /// `--guest-load`: what the two guests received (7B, G11).
     guest_load: Option<&'a crate::guest_load::GuestLoadReport>,
     auto_load: Option<&'a crate::auto_load::AutoLoadReport>,
@@ -1175,6 +1187,9 @@ fn report(options: &SoakOptions, soak: &SoakContext, run: &Run<'_>) -> (String, 
             .ptz_load
             .is_none_or(crate::ptz_load::PtzLoadReport::passed)
         && run
+            .titles_load
+            .is_none_or(crate::titles_load::TitlesLoadReport::passed)
+        && run
             .guest_load
             .is_none_or(crate::guest_load::GuestLoadReport::passed)
         && run
@@ -1522,6 +1537,9 @@ fn report(options: &SoakOptions, soak: &SoakContext, run: &Run<'_>) -> (String, 
     }
     if let Some(ptz) = run.ptz_load {
         crate::ptz_load::write_report(&mut s, ptz);
+    }
+    if let Some(titles) = run.titles_load {
+        crate::titles_load::write_report(&mut s, titles);
     }
     if let Some(automates) = run.auto_load {
         crate::auto_load::write_report(&mut s, automates);

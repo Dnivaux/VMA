@@ -70,6 +70,9 @@ Options :
   --auto-load            pendant le soak, le réalisateur au son (vma-auto, par l'API native) :
                          trois caméras, une vue large, trois micros qui parlent à tour de rôle,
                          et un automate qui suit les images partagées (7C, G11)
+  --titles-load          pendant le soak, quatre titres en overlay (bandeau lié à un fichier CSV
+                         en avance automatique, chrono qui tourne, défilant, titre changé chaque
+                         seconde), un overlay sorti / rentré toutes les 6 s (8A, H15)
   --replay-load <dossier>
                          pendant le soak, le replay au travail (F7) : les inputs enregistrés
                          pour le replay et en ISO dans ce dossier (un SSD de préférence),
@@ -172,6 +175,8 @@ pub struct SoakOptions {
     pub guest_load: bool,
     /// The sound director and an automate following the pictures during the soak (7C, G11).
     pub auto_load: bool,
+    /// Four titles in the overlays at work during the soak (8A, H15).
+    pub titles_load: bool,
 }
 
 /// Environment variable holding the stream key, to keep it out of the command line.
@@ -227,6 +232,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Options> 
     let mut ptz_load = false;
     let mut guest_load = false;
     let mut auto_load = false;
+    let mut titles_load = false;
     let mut fullscreen_source = vma_engine::ViewSource::Program;
     let mut report = None;
     let mut help = false;
@@ -303,6 +309,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Options> 
             "--ptz-load" => ptz_load = true,
             "--guest-load" => guest_load = true,
             "--auto-load" => auto_load = true,
+            "--titles-load" => titles_load = true,
             "--replay-load" => {
                 replay_load = Some(PathBuf::from(value::<String>(&mut args, &arg)?));
             }
@@ -339,6 +346,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Options> 
             ptz_load,
             guest_load,
             auto_load,
+            titles_load,
         }),
         None if hostile
             || report.is_some()
@@ -347,11 +355,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Options> 
             || ptz_load
             || guest_load
             || auto_load
+            || titles_load
             || replay_load.is_some() =>
         {
             bail!(
                 "--hostile, --report, --sync-check, --api-load, --ptz-load, --guest-load, \
-                 --auto-load et --replay-load exigent --soak"
+                 --auto-load, --titles-load et --replay-load exigent --soak"
             )
         }
         None => None,
@@ -627,6 +636,7 @@ mod tests {
                 ptz_load: false,
                 guest_load: false,
                 auto_load: false,
+                titles_load: false,
             })
         );
         assert!(
@@ -637,6 +647,14 @@ mod tests {
                 .ptz_load
         );
         assert!(parse_str("--ptz-load").is_err());
+        assert!(
+            parse_str("--soak 60 --titles-load")
+                .unwrap()
+                .soak
+                .unwrap()
+                .titles_load
+        );
+        assert!(parse_str("--titles-load").is_err());
         assert!(
             parse_str("--soak 60 --inputs 2 --guest-load")
                 .unwrap()

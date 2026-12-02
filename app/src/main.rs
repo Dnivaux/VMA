@@ -9,6 +9,7 @@ mod replay_load;
 mod screens;
 mod soak;
 mod sync_diagnosis;
+mod titles_load;
 
 use anyhow::Context as _;
 use std::process::ExitCode;

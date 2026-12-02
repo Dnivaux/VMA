@@ -1672,3 +1672,163 @@ fn a_title_is_laid_out_and_drawn_on_air() {
         assert!(Instant::now() < end, "the title never came back");
     }
 }
+
+/// H10 (8A): the cost of titles. The Program at 1080p50 with the test pattern, first alone,
+/// then with four titles in overlays 1–4 (a lower third, a running clock, a scrolling ticker,
+/// a title), each playing its exit and its entry in turn every second: no missed tick, no
+/// frame dropped, and the GPU and CPU time per tick of both runs.
+/// `cargo test --release -p vma-engine --test render_loop titles_cost -- --ignored --nocapture`
+/// (`VMA_TITLES_SECS`, 30 by default).
+#[test]
+#[ignore = "cost measure (H10); run on the dev machine, figures in ROADMAP.md"]
+fn titles_cost() {
+    use vma_core::OverlayChannel;
+    use vma_engine::{ClockAction, TitleMotion, TitleTemplate};
+    let secs: u64 = std::env::var("VMA_TITLES_SECS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(30);
+    let measure = |titles: bool| {
+        let Spawned {
+            mut engine,
+            mut reader,
+            adapter,
+            ..
+        } = spawn(FrameRate::FPS_50, Resolution::HD_1080);
+        let commands = engine.commands();
+        let state = engine.state();
+        let mut ids = Vec::new();
+        if titles {
+            for template in ["bandeau", "chrono", "defilant", "titre"] {
+                commands
+                    .send(
+                        Source::Script,
+                        Command::AddInput {
+                            spec: InputSpec::Title {
+                                template: TitleTemplate::Builtin(template.into()),
+                            },
+                            name: None,
+                        },
+                    )
+                    .unwrap();
+            }
+            assert!(wait_for(Duration::from_secs(5), || state
+                .load()
+                .inputs
+                .iter()
+                .filter(|i| i.title.is_some())
+                .count()
+                == 4));
+            ids = state
+                .load()
+                .inputs
+                .iter()
+                .filter(|i| i.title.is_some())
+                .map(|i| i.id)
+                .collect();
+            let long = "Un défilant assez long pour remplir l'écran · ".repeat(6);
+            let commands_list = [
+                Command::SetTitleFields {
+                    input: ids[2],
+                    fields: vec![("Texte".into(), long)],
+                },
+                Command::TitleClock {
+                    input: ids[1],
+                    clock: 0,
+                    action: ClockAction::Set { ms: 600_000 },
+                    at_ns: None,
+                },
+                Command::TitleClock {
+                    input: ids[1],
+                    clock: 0,
+                    action: ClockAction::Start,
+                    at_ns: None,
+                },
+            ];
+            for c in commands_list {
+                commands.send(Source::Script, c).unwrap();
+            }
+            for (channel, id) in OverlayChannel::ALL.into_iter().zip(&ids) {
+                commands
+                    .send(
+                        Source::Script,
+                        Command::OverlayIn {
+                            channel,
+                            input: *id,
+                        },
+                    )
+                    .unwrap();
+            }
+            // Laid out before the measure.
+            assert!(wait_for(Duration::from_secs(10), || ids.iter().all(|id| {
+                state
+                    .load()
+                    .input(*id)
+                    .and_then(|i| i.title.as_ref())
+                    .is_some_and(|t| !t.template.fields.is_empty())
+            })));
+        }
+        let clock = engine.clock_stats();
+        let missed_before = clock.snapshot().missed;
+        let start = Instant::now();
+        let mut next_anim = start;
+        let mut turn = 0usize;
+        while start.elapsed() < Duration::from_secs(secs) {
+            reader.update();
+            if titles && Instant::now() >= next_anim {
+                // One title leaves, the previous one comes back: animations all the time.
+                let motion = if turn.is_multiple_of(2) {
+                    TitleMotion::Out
+                } else {
+                    TitleMotion::In
+                };
+                let input = ids[(turn / 2) % ids.len()];
+                commands
+                    .send(
+                        Source::Script,
+                        Command::TitleAnimate {
+                            input,
+                            motion,
+                            at_ns: None,
+                        },
+                    )
+                    .unwrap();
+                turn += 1;
+                next_anim += Duration::from_millis(500);
+            }
+            std::thread::sleep(Duration::from_micros(16_667));
+        }
+        engine.stop();
+        let c = clock.snapshot();
+        let r = engine.render_stats().snapshot();
+        let cpu = engine.render_stats().cpu_summary();
+        let gpu = engine.render_stats().gpu_summary();
+        let ms = |d: Duration| d.as_secs_f64() * 1e3;
+        println!(
+            "{} — {}: {secs} s, {} ticks, {} missed, {} dropped (GPU)",
+            adapter,
+            if titles {
+                "4 titres animés"
+            } else {
+                "mire seule"
+            },
+            c.ticks,
+            c.missed - missed_before,
+            r.gpu_dropped
+        );
+        for (name, s) in [("CPU par tick", cpu.total), ("GPU par tick", gpu)] {
+            println!(
+                "  {name}: p50 {:.3} ms, p99 {:.3} ms, p99.9 {:.3} ms, max {:.3} ms ({} mesures)",
+                ms(s.p50),
+                ms(s.p99),
+                ms(s.p999),
+                ms(s.max),
+                s.count
+            );
+        }
+        assert_eq!(c.missed - missed_before, 0, "missed ticks");
+        assert_eq!(r.gpu_dropped, 0, "frames dropped by the GPU");
+    };
+    measure(false);
+    measure(true);
+}
