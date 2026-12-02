@@ -4,6 +4,7 @@
 
 pub mod acts;
 mod call;
+pub mod catalogue;
 mod functions;
 mod http;
 pub(crate) mod tcp;

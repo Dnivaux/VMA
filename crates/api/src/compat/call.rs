@@ -16,6 +16,14 @@ impl Call {
         }
     }
 
+    /// From decoded parameters (a shortcut's).
+    pub fn with_params(function: impl Into<String>, params: Vec<(String, String)>) -> Self {
+        Self {
+            function: function.into(),
+            params,
+        }
+    }
+
     /// From an HTTP query string carrying `Function`; `None` without it.
     pub fn from_query(query: &str) -> Option<Self> {
         let params = pairs(query);
