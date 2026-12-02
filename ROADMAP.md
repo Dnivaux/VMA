@@ -368,11 +368,18 @@ Spec et plan **validés le 2026-11-11** : [`phase-6.md`](docs/specs/phase-6.md) 
 - **Matériel** (PTZ, micros, caméras pour les checklists) : plus tard.
 - **Préparer une version** (soaks d'1 h, numéro, CHANGELOG, paquets) : à la fin.
 
-## Phase 8 — Titres natifs et contrôleur web · *spec proposée (2026-12-02), à valider*
-Spec et plan : [`phase-8.md`](docs/specs/phase-8.md) : **8A titres natifs** (input Titre sans
-CEF : bandeau, titre, score avec chrono, chrono, défilant ; champs, préréglages, animations,
-sources CSV / JSON, fonctions compat des titres) **→ 8B contrôleur web** (tablette :
-Raccourcis, Mélangeur, Titres, Tally ; lien en QR code), critères H1–H14 ; questions Q1–Q8.
+## Phase 8 — Titres natifs, équipes et match, contrôleur web · *spec validée (2026-12-02)*
+Spec et plan : [`phase-8.md`](docs/specs/phase-8.md), validée le 2026-12-02 (réponses Q1–Q8) :
+**8A titres natifs** (input Titre sans CEF, modèles généraux, animations, chrono, sources de
+données : CSV, JSON, texte, tableur, XML, RSS, Google Sheets, adresses http(s)) **→ 8B équipes
+et match** (effectifs domicile / visiteur, score ±1, chrono de match, exclusions, temps
+morts ; 12 modèles sport ; fenêtre Match, raccourcis, Stream Deck par Companion) **→ 8C
+contrôleur web** (Raccourcis, Mélangeur, Match, Titres, Tally ; lien en QR code), critères
+H1–H15. IA pour concevoir les overlays : plus tard, avec un éditeur graphique.
+
+| Étape | Contenu | Statut |
+|---|---|---|
+| 8A.1 | ADR 0021 (format des modèles, texte, polices, chrono, sources) | proposé, à valider |
 
 
 ## Phase 7 — Caméras PTZ, invités à distance, automatisation · *spec validée (2026-11-19), 7A, 7B et 7C : arrêt pour revue*
