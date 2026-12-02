@@ -139,6 +139,8 @@ pub struct TitleRenderer {
 #[derive(Debug)]
 struct Shared {
     pipeline: wgpu::RenderPipeline,
+    /// The same into the 8-bit thumbnails' atlas.
+    thumbnail: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     glyphs: wgpu::Texture,
@@ -227,34 +229,39 @@ impl TitleRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("title"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: INTERNAL_FORMAT,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let make = |label: &str, format: wgpu::TextureFormat| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipeline = make("title", INTERNAL_FORMAT);
+        let thumbnail = make("title.thumbnail", crate::PROGRAM_FORMAT);
         Self {
             inner: Arc::new(Shared {
                 pipeline,
+                thumbnail,
                 layout,
                 sampler,
                 glyphs,
@@ -431,6 +438,18 @@ impl TitleLayer {
             return;
         }
         pass.set_pipeline(&self.renderer.inner.pipeline);
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.draw(0..6, 0..count);
+    }
+
+    /// Draws the title over what the pass's viewport holds (a thumbnail's cell), scaled to
+    /// it: the positions are relative to the layer's size.
+    pub(crate) fn draw_thumbnail(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let count = self.count.load(Ordering::Acquire);
+        if count == 0 {
+            return;
+        }
+        pass.set_pipeline(&self.renderer.inner.thumbnail);
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.draw(0..6, 0..count);
     }

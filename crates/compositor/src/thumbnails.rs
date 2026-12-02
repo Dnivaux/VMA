@@ -157,7 +157,7 @@ impl ThumbnailPainter {
         let mut any_pattern = false;
         for (cell, source) in cells.clone() {
             let solid = match source {
-                // Frames are fitted over black; a title's thumbnail is black for now (8A.6).
+                // Frames are fitted over black, titles drawn over it.
                 Source::Black | Source::Frame(_) | Source::Title(_) => Rgb8::BLACK,
                 Source::Color(c) => c,
                 Source::TestPattern { .. } => {
@@ -211,6 +211,9 @@ impl ThumbnailPainter {
             pass.draw(0..3, cell..cell + 1);
             if let Source::Frame(input) = source {
                 input.draw_thumbnail(&mut pass, (x, y), thumbnail_resolution());
+            }
+            if let Source::Title(title) = source {
+                title.draw_thumbnail(&mut pass);
             }
         }
     }

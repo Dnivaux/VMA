@@ -263,3 +263,58 @@ fn a_ticker_scrolls_inside_its_box() {
         }
     }
 }
+
+/// A title's thumbnail: drawn over black in its cell of the atlas, scaled to it.
+#[test]
+fn a_title_has_a_thumbnail() {
+    use vma_compositor::thumbnails::{self, ThumbnailPainter};
+    let rig = Rig::new();
+    let template = Template::parse(builtin("bandeau").unwrap()).unwrap();
+    let (mut glyphs, mut images) = (Atlas::new(), ImageAtlas::new());
+    let built = build(
+        &template,
+        &Values::default(),
+        &NoData,
+        &rig.fonts,
+        Atlases {
+            glyphs: &mut glyphs,
+            images: &mut images,
+        },
+        W,
+        H,
+    )
+    .unwrap();
+    let q = &rig.gpu.queue;
+    if let Some(d) = glyphs.take_dirty() {
+        rig.renderer
+            .upload_glyphs(q, glyphs.pixels(), [d.x, d.y, d.w, d.h]);
+    }
+    let layer = TitleLayer::new(
+        &rig.gpu.device,
+        &rig.renderer,
+        Resolution::new(W, H).unwrap(),
+    );
+    layer.set_instances(q, &built.quads);
+    layer.set_frame(q, &TitleFrame::default());
+    let painter = ThumbnailPainter::new(&rig.gpu.device);
+    let atlas = thumbnails::new_atlas(&rig.gpu.device, "atlas");
+    let mut encoder = rig.gpu.device.create_command_encoder(&Default::default());
+    painter.encode(
+        q,
+        &mut encoder,
+        atlas.view(),
+        0,
+        [(3, Source::Title(&layer))].into_iter(),
+    );
+    q.submit([encoder.finish()]);
+    let img = readback::read_rgba8(&rig.gpu.device, q, &atlas).unwrap();
+    let aw = atlas.resolution().width();
+    let (cx, cy, _, _) = thumbnails::cell_rect(3).unwrap();
+    let at = |x: u32, y: u32| {
+        let i = (((cy + y) * aw + cx + x) * 4) as usize;
+        [img[i], img[i + 1], img[i + 2]]
+    };
+    // The red bar (canvas 96–916 × 846–950) at a sixth: x 16–152, y 141–158.
+    assert_eq!(at(140, 145), [0xC8, 0x1E, 0x2D], "the bar");
+    assert_eq!(at(300, 20), [0, 0, 0], "black around it");
+}
