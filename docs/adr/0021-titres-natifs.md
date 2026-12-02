@@ -1,6 +1,8 @@
 # ADR 0021 — Titres natifs : modèles, texte, rendu, chronos, sources de données
 
-- **Statut** : **proposé** le 2026-12-02, à valider (questions A–C à la fin)
+- **Statut** : **accepté** le 2026-12-02 (le mainteneur a retenu les recommandations des
+  questions A–C : polices Ubuntu et Barlow, dossier `Documents/VMA/Titres`, noms réduits
+  puis coupés)
 - **Date** : 2026-12-02
 - **Contexte** : [`phase-8.md`](../specs/phase-8.md) (8A et 8B, critères H1–H10) ; ADR 0003
   (état, commandes, `vma-control`), ADR 0005 (couleur), ADR 0009 (input HTML), ADR 0014
