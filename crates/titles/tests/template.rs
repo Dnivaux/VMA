@@ -198,7 +198,12 @@ fn a_template_is_laid_out_into_quads() {
         .iter()
         .find(|q| q.ids[0] == InstanceKind::Rect as u32)
         .unwrap();
-    let want = [80.0 * 2.0 / 3.0, 860.0 * 2.0 / 3.0, 600.0, 110.0 * 2.0 / 3.0];
+    let want = [
+        80.0 * 2.0 / 3.0,
+        860.0 * 2.0 / 3.0,
+        600.0,
+        110.0 * 2.0 / 3.0,
+    ];
     assert!(
         bar.rect.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.01),
         "{:?}",

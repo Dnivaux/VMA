@@ -31,6 +31,8 @@ pub enum InputKind {
     /// A remote guest: pictures and sound sent by WHIP from a browser or broadcasting
     /// software (ADR 0019).
     Guest,
+    /// A native title (Phase 8A, ADR 0021): drawn by VMA from a template, with alpha.
+    Title,
 }
 
 impl InputKind {

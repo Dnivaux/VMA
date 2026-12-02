@@ -163,14 +163,22 @@ fn found(folder: &Path, relative: Option<&Path>) -> Option<PathBuf> {
 
 fn media_path(spec: &InputSpec) -> Option<&Path> {
     match spec {
-        InputSpec::File { path } | InputSpec::Image { path } => Some(path),
+        InputSpec::File { path }
+        | InputSpec::Image { path }
+        | InputSpec::Title {
+            template: vma_engine::TitleTemplate::File(path),
+        } => Some(path),
         _ => None,
     }
 }
 
 fn media_path_mut(spec: &mut InputSpec) -> Option<&mut PathBuf> {
     match spec {
-        InputSpec::File { path } | InputSpec::Image { path } => Some(path),
+        InputSpec::File { path }
+        | InputSpec::Image { path }
+        | InputSpec::Title {
+            template: vma_engine::TitleTemplate::File(path),
+        } => Some(path),
         _ => None,
     }
 }

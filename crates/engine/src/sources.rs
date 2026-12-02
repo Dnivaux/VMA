@@ -63,6 +63,8 @@ fn generated_source(spec: &InputSpec) -> Option<SourceKey> {
         | InputSpec::Html { .. }
         | InputSpec::Replay { .. }
         | InputSpec::Guest { .. }
+        // Drawn by its title layer (Phase 8A, step 4c), black until then.
+        | InputSpec::Title { .. }
         // Shown through its camera's entry (`State::plan`), no entry of its own.
         | InputSpec::PtzView { .. } => None,
     }

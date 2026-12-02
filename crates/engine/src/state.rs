@@ -88,6 +88,9 @@ pub struct InputState {
     /// `Some` for a PTZ camera (Phase 7A, ADR 0018).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ptz: Option<crate::ptz::InputPtz>,
+    /// `Some` for a native title (Phase 8A, ADR 0021).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<crate::title::TitleState>,
 }
 
 /// Audio settings of an input (`phase-3.md` § 5–6).
@@ -438,6 +441,18 @@ pub enum Rejection {
     InvalidAutomateName,
     #[error("hold of {0} s is out of range (1–600 s)")]
     HoldOutOfRange(u32),
+    #[error("{0} is not a title")]
+    NotATitle(InputId),
+    #[error(
+        "invalid title fields (at most {} names of letters, digits and _, values of {} bytes)",
+        crate::title::MAX_TITLE_FIELDS,
+        crate::title::MAX_TITLE_VALUE
+    )]
+    InvalidTitleFields,
+    #[error("no clock {0} (0 to 31)")]
+    NoSuchClock(u8),
+    #[error("{0}")]
+    Clock(#[from] crate::title::ClockError),
     #[error(
         "invalid keyboard shortcuts (at most {} well-formed ones)",
         crate::shortcuts::MAX_SHORTCUTS
@@ -1385,6 +1400,63 @@ impl State {
                 self.shortcuts.clone_from(shortcuts);
                 Ok(Change::from(changed))
             }
+            Command::SetTitleFields { input, fields } => {
+                let ok = fields.len() <= crate::title::MAX_TITLE_FIELDS
+                    && fields.iter().all(|(name, value)| {
+                        crate::title::valid_field_name(name)
+                            && value.len() <= crate::title::MAX_TITLE_VALUE
+                    });
+                if !ok {
+                    return Err(Rejection::InvalidTitleFields);
+                }
+                let title = self.title_mut(*input)?;
+                let mut changed = false;
+                for (name, value) in fields {
+                    if title.fields.get(name) != Some(value) {
+                        title.fields.insert(name.clone(), value.clone());
+                        changed = true;
+                    }
+                }
+                if title.fields.len() > crate::title::MAX_TITLE_FIELDS {
+                    return Err(Rejection::InvalidTitleFields);
+                }
+                Ok(Change::from(changed))
+            }
+            Command::ResetTitleFields { input } => {
+                let title = self.title_mut(*input)?;
+                let changed = !title.fields.is_empty();
+                title.fields.clear();
+                Ok(Change::from(changed))
+            }
+            Command::TitleClock {
+                input,
+                clock,
+                action,
+                at_ns,
+            } => {
+                if *clock >= crate::title::TITLE_CLOCKS {
+                    return Err(Rejection::NoSuchClock(*clock));
+                }
+                let title = self.title_mut(*input)?;
+                let mut state = title.clocks.get(clock).copied().unwrap_or_default();
+                let before = state;
+                state.apply(*action, *at_ns)?;
+                title.clocks.insert(*clock, state);
+                Ok(Change::from(state != before))
+            }
+            Command::TitleAnimate {
+                input,
+                motion,
+                at_ns,
+            } => {
+                let since_ns = at_ns.ok_or(crate::title::ClockError::NotDated)?;
+                let title = self.title_mut(*input)?;
+                title.animation = Some(crate::title::TitleAnimation {
+                    motion: *motion,
+                    since_ns,
+                });
+                Ok(Change::from(true))
+            }
             Command::SetAutomationHold { secs } => {
                 if !(crate::automation::MIN_HOLD_SECS..=crate::automation::MAX_HOLD_SECS)
                     .contains(secs)
@@ -2054,6 +2126,7 @@ impl State {
             playback: spec.kind().has_playback().then(Playback::default),
             audio: spec.has_audio().then(|| InputAudio::for_spec(spec)),
             ptz: None,
+            title: matches!(spec, InputSpec::Title { .. }).then(crate::title::TitleState::default),
         });
         // A sound-only input has no picture to show.
         if self.transition.is_none() && spec.kind().has_video() {
@@ -2399,6 +2472,32 @@ impl State {
                     self.restore_ptz_saved(id, &ptz.saved);
                 }
             }
+            if let Some(title) = &input.title {
+                let mut commands = Vec::new();
+                if !title.fields.is_empty() {
+                    commands.push(Command::SetTitleFields {
+                        input: id,
+                        fields: title.fields.clone().into_iter().collect(),
+                    });
+                }
+                for (clock, c) in &title.clocks {
+                    let clock = *clock;
+                    let at = |action| Command::TitleClock {
+                        input: id,
+                        clock,
+                        action,
+                        at_ns: None,
+                    };
+                    commands.push(at(crate::title::ClockAction::Set { ms: c.duration_ms }));
+                    commands.push(at(crate::title::ClockAction::Adjust {
+                        delta_ms: i64::from(c.base_ms) - i64::from(c.duration_ms),
+                    }));
+                    commands.push(at(crate::title::ClockAction::Direction { up: c.up }));
+                }
+                for command in commands {
+                    load.step(self, &command, name);
+                }
+            }
             if input.spec.kind().has_playback() {
                 let looping = Command::SetLoop {
                     input: id,
@@ -2692,6 +2791,14 @@ impl State {
             .iter_mut()
             .find(|i| i.id == input)
             .ok_or(Rejection::UnknownInput(input))
+    }
+
+    /// The state of title `input`.
+    fn title_mut(&mut self, input: InputId) -> Result<&mut crate::title::TitleState, Rejection> {
+        self.input_mut(input)?
+            .title
+            .as_mut()
+            .ok_or(Rejection::NotATitle(input))
     }
 
     fn set_stinger(

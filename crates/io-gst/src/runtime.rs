@@ -1044,7 +1044,11 @@ impl Worker {
                         send(events, html_event(e))
                     });
             }
-            InputSpec::Color { .. } | InputSpec::TestSource { .. } | InputSpec::PtzView { .. } => {}
+            // Drawn by the engine itself (a native title: its titles thread, ADR 0021).
+            InputSpec::Color { .. }
+            | InputSpec::TestSource { .. }
+            | InputSpec::PtzView { .. }
+            | InputSpec::Title { .. } => {}
         }
     }
 }

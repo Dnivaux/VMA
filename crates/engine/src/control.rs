@@ -176,11 +176,18 @@ pub fn headless(state: State) -> std::io::Result<(CommandSender, StateReader)> {
 
 /// A mark is the instant it arrives, written in the command: the journal replays it.
 fn stamp_mark(command: &mut Command, clock: &vma_clock::StreamClock) {
-    if let Command::ReplayMark {
-        at_ns: at @ None, ..
-    } = command
-    {
-        *at = Some(clock.now());
+    match command {
+        Command::ReplayMark {
+            at_ns: at @ None, ..
+        }
+        // Titles' clocks and animations likewise (ADR 0021 § 1).
+        | Command::TitleClock {
+            at_ns: at @ None, ..
+        }
+        | Command::TitleAnimate {
+            at_ns: at @ None, ..
+        } => *at = Some(clock.now()),
+        _ => {}
     }
 }
 
@@ -1512,6 +1519,206 @@ mod tests {
         });
         let replayed = replay(fresh, &text).unwrap();
         assert_eq!(replayed, *rig.reader.load());
+    }
+
+    /// 8A.4 (H4 in the state): a title's clocks and animations are dated by `vma-control` on
+    /// the pipelines' clock when they arrive; the journal keeps the date, a replay gives the
+    /// same state; fields are merged, checked, reset.
+    #[test]
+    fn title_commands_are_dated_checked_and_replayed() {
+        use crate::title::{ClockAction, TitleMotion, TitleTemplate};
+        let mut rig = Rig::new(FrameRate::FPS_50);
+        let epoch = Instant::now();
+        rig.controller
+            .set_stream_clock(vma_clock::StreamClock::new(epoch, 5_000_000_000));
+        rig.color();
+        let colour = rig.controller.state().inputs[0].id;
+        rig.send(Command::AddInput {
+            spec: InputSpec::Title {
+                template: TitleTemplate::Builtin("bandeau".into()),
+            },
+            name: None,
+        });
+        let state = rig.controller.state();
+        let title = state.inputs.last().unwrap();
+        let id = title.id;
+        assert_eq!(title.name, "Bandeau");
+        assert!(
+            matches!(title.status, crate::InputStatus::Live { .. }),
+            "drawn by VMA"
+        );
+        assert!(title.title.is_some() && title.audio.is_none());
+        rig.send(Command::SetTitleFields {
+            input: id,
+            fields: vec![
+                ("Nom".into(), "Élodie".into()),
+                ("Role".into(), "Gardienne".into()),
+            ],
+        });
+        rig.send(Command::SetTitleFields {
+            input: id,
+            fields: vec![("Nom".into(), "Zoë".into())],
+        });
+        let fields = rig
+            .controller
+            .state()
+            .inputs
+            .last()
+            .unwrap()
+            .title
+            .clone()
+            .unwrap()
+            .fields;
+        assert_eq!(fields.get("Nom").map(String::as_str), Some("Zoë"));
+        assert_eq!(
+            fields.get("Role").map(String::as_str),
+            Some("Gardienne"),
+            "kept"
+        );
+        for refused in [
+            Command::SetTitleFields {
+                input: id,
+                fields: vec![("Nom propre".into(), "x".into())],
+            },
+            Command::TitleClock {
+                input: id,
+                clock: 40,
+                action: ClockAction::Start,
+                at_ns: None,
+            },
+            Command::SetTitleFields {
+                input: colour,
+                fields: vec![],
+            },
+        ] {
+            assert!(
+                rig.send_from(Source::Ui, refused.clone()).is_err(),
+                "{refused:?}"
+            );
+        }
+        rig.send(Command::TitleClock {
+            input: id,
+            clock: 0,
+            action: ClockAction::Set { ms: 120_000 },
+            at_ns: None,
+        });
+        rig.send(Command::TitleClock {
+            input: id,
+            clock: 0,
+            action: ClockAction::Start,
+            at_ns: None,
+        });
+        rig.send(Command::TitleAnimate {
+            input: id,
+            motion: TitleMotion::In,
+            at_ns: None,
+        });
+        let after = Instant::now();
+        let title = rig
+            .controller
+            .state()
+            .inputs
+            .last()
+            .unwrap()
+            .title
+            .clone()
+            .unwrap();
+        let since = title.clocks[&0].running_since_ns.unwrap();
+        let span = |i: Instant| 5_000_000_000 + i.duration_since(epoch).as_nanos() as u64;
+        assert!((5_000_000_000..=span(after)).contains(&since), "{since}");
+        assert!(title.animation.unwrap().since_ns >= since);
+        assert_eq!(title.clocks[&0].value_ms(since + 30_000_000_000), 90_000);
+        // The journal is drained as read: its first part kept for the replay.
+        let mut text = rig.journal_text();
+        assert!(text.contains(&format!(r#""at_ns":{since}"#)), "{text}");
+        rig.send(Command::ResetTitleFields { input: id });
+        assert!(
+            rig.controller
+                .state()
+                .inputs
+                .last()
+                .unwrap()
+                .title
+                .as_ref()
+                .unwrap()
+                .fields
+                .is_empty()
+        );
+        let fresh = State::new(Format {
+            rate: FrameRate::FPS_50,
+            resolution: Resolution::HD_1080,
+        });
+        text.push_str(&rig.journal_text());
+        assert_eq!(replay(fresh, &text).unwrap(), *rig.reader.load());
+    }
+
+    /// 8A.4 (H7 in part): a title's values and clocks are kept by the project, the clocks
+    /// stopped at their value; an older project has no title.
+    #[test]
+    fn titles_are_kept_in_the_project() {
+        use crate::title::{ClockAction, TitleTemplate};
+        let mut state = State::new(Format {
+            rate: FrameRate::FPS_50,
+            resolution: Resolution::HD_1080,
+        });
+        state
+            .apply(&Command::AddInput {
+                spec: InputSpec::Title {
+                    template: TitleTemplate::File("/titres/score.json".into()),
+                },
+                name: Some("Score".into()),
+            })
+            .unwrap();
+        let id = state.inputs[0].id;
+        for command in [
+            Command::SetTitleFields {
+                input: id,
+                fields: vec![("Domicile".into(), "Besançon".into())],
+            },
+            Command::TitleClock {
+                input: id,
+                clock: 1,
+                action: ClockAction::Set { ms: 1_800_000 },
+                at_ns: None,
+            },
+            Command::TitleClock {
+                input: id,
+                clock: 1,
+                action: ClockAction::Start,
+                at_ns: Some(0),
+            },
+            Command::TitleClock {
+                input: id,
+                clock: 1,
+                action: ClockAction::Stop,
+                at_ns: Some(600_000_000_000),
+            },
+        ] {
+            state.apply(&command).unwrap();
+        }
+        let project = state.project();
+        let mut other = State::new(state.format);
+        other
+            .apply(&Command::LoadProject {
+                project: Box::new(project),
+            })
+            .unwrap();
+        assert!(other.load_problems.is_empty(), "{:?}", other.load_problems);
+        let title = other.inputs[0].title.as_ref().unwrap();
+        assert_eq!(
+            title.fields.get("Domicile").map(String::as_str),
+            Some("Besançon")
+        );
+        let clock = title.clocks[&1];
+        assert_eq!(
+            (clock.duration_ms, clock.base_ms, clock.running()),
+            (1_800_000, 1_200_000, false)
+        );
+        let json = serde_json::to_string(&state.project()).unwrap();
+        let old = json.replace(r#","title":{"fields":{"Domicile":"Besançon"},"clocks":{"1":{"duration_ms":1800000,"base_ms":1200000,"up":false,"running_since_ns":null}}}"#, "");
+        assert_ne!(old, json, "{json}");
+        let back: crate::project::ProjectSnapshot = serde_json::from_str(&old).unwrap();
+        assert!(back.inputs[0].title.is_none());
     }
 
     /// F3: a mark is stamped with the instant it arrives, on the pipelines' clock; the

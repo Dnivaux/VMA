@@ -115,6 +115,10 @@ pub struct ProjectInput {
     /// A PTZ camera's address and saved presets (Phase 7A); not whether it answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ptz: Option<crate::ptz::PtzSettings>,
+    /// A title's values set and its clocks (stopped: a project keeps settings, not what
+    /// runs); not its animation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<crate::title::TitleState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -161,6 +165,23 @@ impl State {
                     audio: i.audio,
                     relative: None,
                     ptz: i.ptz.as_ref().map(|p| p.settings.clone()),
+                    title: i.title.as_ref().map(|t| crate::title::TitleState {
+                        fields: t.fields.clone(),
+                        clocks: t
+                            .clocks
+                            .iter()
+                            .map(|(n, c)| {
+                                (
+                                    *n,
+                                    crate::title::ClockState {
+                                        running_since_ns: None,
+                                        ..*c
+                                    },
+                                )
+                            })
+                            .collect(),
+                        animation: None,
+                    }),
                 })
                 .collect(),
             preview: position(self.preview),

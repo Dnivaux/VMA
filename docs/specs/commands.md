@@ -362,6 +362,28 @@ apportées en codant (à relire) :
   `a_switching_gesture_holds_the_automates_for_the_set_time` (avec rejeu du journal),
   `the_hold_is_kept_in_the_project_not_the_button`.
 
+## Phase 8A — Titres natifs (ADR 0021, étape 4, 2026-12-02)
+- **Input** `InputSpec::Title { template }` (`{"builtin": "bandeau"}` ou `{"file": "…/score.json"}`,
+  chemin gardé en absolu et relatif dans le projet) ; `InputKind::Title` dans `vma-core`
+  (ajout signalé) ; dessiné par VMA (`is_generated`, à l'antenne dès l'ajout, sans son).
+  `InputState::title` : valeurs posées (`fields`, par nom), chronos (`clocks`, 0 à 31),
+  dernière animation demandée.
+- `SetTitleFields { input, fields }` : les valeurs données sont posées, les autres gardées
+  (noms de lettres, chiffres et `_`, 64 au plus, valeurs de 4 Kio) ; `ResetTitleFields { input }` :
+  retour aux valeurs par défaut du modèle. Refus : `NotATitle`, `InvalidTitleFields`.
+- `TitleClock { input, clock, action, at_ns }` : `Set { ms }` (durée et valeur), `Start`,
+  `Stop`, `Toggle`, `Adjust { delta_ms }`, `Reset` (à sa durée, arrêté), `Direction { up }` ;
+  décompte jusqu'à zéro, où il reste, ou montée (100 h au plus). `TitleAnimate { input,
+  motion: In | Out, at_ns }`. **Datées par `vma-control`** à leur arrivée sur l'horloge des
+  pipelines (comme `ReplayMark`) : le journal garde la date, le rendu calcule la valeur à
+  l'heure de chaque image. Sans date, une action qui en demande une est refusée (`Clock`).
+  Refus : `NoSuchClock`.
+- **Projet** : `title` d'un input garde les valeurs posées et les chronos, arrêtés à leur
+  valeur ; pas l'animation. Rechargé par `SetTitleFields` et `TitleClock` (`Set`, `Adjust`,
+  `Direction`).
+- Tests : `control::tests::{title_commands_are_dated_checked_and_replayed,
+  titles_are_kept_in_the_project}`, `title::tests::*`.
+
 ## Phase 5 — Raccourcis clavier (étape 11, 2026-12-02)
 - `SetShortcuts { shortcuts }` : les raccourcis **du projet** (« locaux »), tous à la fois, dans
   leur ordre (`State::shortcuts`, gardés dans le projet : `shortcuts`, absent s'il n'y en a

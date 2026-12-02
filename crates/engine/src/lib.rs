@@ -34,6 +34,7 @@ mod sources;
 mod state;
 mod stats;
 mod timeline;
+mod title;
 mod triple;
 
 pub use audio::{
@@ -99,4 +100,8 @@ pub use state::{
 };
 pub use stats::{RenderCpuSummary, RenderStats, RenderStatsSnapshot};
 pub use timeline::{Timeline, Timelines};
+pub use title::{
+    ClockAction, ClockError, ClockState, MAX_CLOCK_MS, MAX_TITLE_FIELDS, MAX_TITLE_VALUE,
+    TITLE_CLOCKS, TitleAnimation, TitleMotion, TitleState, TitleTemplate, valid_field_name,
+};
 pub use vma_audio::{MAX_GAIN_DB, MeterReading, SoloMode, to_db};

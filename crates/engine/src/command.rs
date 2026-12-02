@@ -383,6 +383,32 @@ pub enum Command {
     SetAutomationHold {
         secs: u32,
     },
+    /// Values of a title's fields (Phase 8A): those given are set, the others kept.
+    SetTitleFields {
+        input: InputId,
+        fields: Vec<(String, String)>,
+    },
+    /// A title's fields back to their template's defaults.
+    ResetTitleFields {
+        input: InputId,
+    },
+    /// A clock of a title (0 to 31). `at_ns` is the instant `vma-control` receives it (as a
+    /// replay mark): the journal replays it.
+    TitleClock {
+        input: InputId,
+        clock: u8,
+        action: crate::title::ClockAction,
+        #[serde(default)]
+        at_ns: Option<u64>,
+    },
+    /// A title's entry or exit animation (`TitleBeginAnimation`), from the instant
+    /// `vma-control` receives it.
+    TitleAnimate {
+        input: InputId,
+        motion: crate::title::TitleMotion,
+        #[serde(default)]
+        at_ns: Option<u64>,
+    },
     /// The project's own keyboard shortcuts (`raccourcis.md`), all at once, in their order.
     /// Operator only.
     SetShortcuts {
@@ -699,6 +725,10 @@ pub enum InputSpec {
     Guest {
         token: Secret,
     },
+    /// A native title (Phase 8A, ADR 0021): drawn by VMA from a template, with alpha.
+    Title {
+        template: crate::title::TitleTemplate,
+    },
 }
 
 /// Longest JSON, script or style sheet sent to an HTML input, in bytes.
@@ -821,6 +851,7 @@ impl InputSpec {
             Self::Replay { .. } => InputKind::Replay,
             Self::PtzView { .. } => InputKind::PtzView,
             Self::Guest { .. } => InputKind::Guest,
+            Self::Title { .. } => InputKind::Title,
         }
     }
 
@@ -877,7 +908,10 @@ impl InputSpec {
     pub fn is_generated(&self) -> bool {
         matches!(
             self,
-            Self::Color { .. } | Self::TestSource { .. } | Self::PtzView { .. }
+            Self::Color { .. }
+                | Self::TestSource { .. }
+                | Self::PtzView { .. }
+                | Self::Title { .. }
         )
     }
 
@@ -909,6 +943,18 @@ impl InputSpec {
             Self::Replay { channel } => format!("Replay {channel}"),
             Self::PtzView { preset, .. } => format!("Préréglage {preset}"),
             Self::Guest { .. } => "Invité".into(),
+            Self::Title { template } => match template {
+                crate::title::TitleTemplate::Builtin(name) => {
+                    let mut chars = name.chars();
+                    chars.next().map_or_else(
+                        || "Titre".to_owned(),
+                        |first| first.to_uppercase().chain(chars).collect(),
+                    )
+                }
+                crate::title::TitleTemplate::File(path) => {
+                    file_stem(path).unwrap_or_else(|| "Titre".into())
+                }
+            },
         }
     }
 }

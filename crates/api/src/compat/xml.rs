@@ -54,6 +54,9 @@ fn kind(spec: &InputSpec) -> &'static str {
         // A remote guest (7B): the reference's name for its call inputs, as a public XML
         // sample of its users' forum shows it (2026-11-28; not in its help).
         InputSpec::Guest { .. } => "VideoCall",
+        // A native title (8A): the name the reference is believed to give its titles; to check
+        // against its XML at step 7, which also writes the fields.
+        InputSpec::Title { .. } => "GT",
     }
 }
 
