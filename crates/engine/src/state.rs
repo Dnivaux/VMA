@@ -443,6 +443,12 @@ pub enum Rejection {
     HoldOutOfRange(u32),
     #[error("{0} is not a title")]
     NotATitle(InputId),
+    #[error("no preset {0} for this title")]
+    NoSuchPreset(usize),
+    #[error("invalid title presets (at most 1000, names of 64 characters, valid fields)")]
+    InvalidTitlePresets,
+    #[error("invalid title position (offset within 4000 px, scale 10 to 400 %)")]
+    InvalidTitlePosition,
     #[error(
         "invalid title fields (at most {} names of letters, digits and _, values of {} bytes)",
         crate::title::MAX_TITLE_FIELDS,
@@ -1426,6 +1432,103 @@ impl State {
                 let title = self.title_mut(*input)?;
                 let changed = !title.fields.is_empty();
                 title.fields.clear();
+                Ok(Change::from(changed))
+            }
+            Command::SaveTitlePreset { input, name, index } => {
+                let title = self.title_mut(*input)?;
+                let preset = crate::title::TitlePreset {
+                    name: name.trim().to_owned(),
+                    fields: title.fields.clone(),
+                };
+                if !preset.is_valid() {
+                    return Err(Rejection::InvalidTitlePresets);
+                }
+                let at = match index {
+                    Some(n) => {
+                        let slot = title
+                            .presets
+                            .get_mut(*n)
+                            .ok_or(Rejection::NoSuchPreset(*n))?;
+                        *slot = preset;
+                        *n
+                    }
+                    None => {
+                        if title.presets.len() >= crate::title::MAX_TITLE_PRESETS {
+                            return Err(Rejection::InvalidTitlePresets);
+                        }
+                        title.presets.push(preset);
+                        title.presets.len() - 1
+                    }
+                };
+                title.preset = Some(at);
+                Ok(Change::from(true))
+            }
+            Command::SelectTitlePreset { input, index } => {
+                let title = self.title_mut(*input)?;
+                let preset = title
+                    .presets
+                    .get(*index)
+                    .ok_or(Rejection::NoSuchPreset(*index))?;
+                let changed = title.fields != preset.fields || title.preset != Some(*index);
+                title.fields = preset.fields.clone();
+                title.preset = Some(*index);
+                Ok(Change::from(changed))
+            }
+            Command::StepTitlePreset { input, forward } => {
+                let title = self.title_mut(*input)?;
+                let count = title.presets.len();
+                if count == 0 {
+                    return Err(Rejection::NoSuchPreset(0));
+                }
+                let index = match (title.preset, forward) {
+                    (None, true) => 0,
+                    (None, false) => count - 1,
+                    (Some(n), true) => (n + 1) % count,
+                    (Some(n), false) => (n + count - 1) % count,
+                };
+                if let Some(preset) = title.presets.get(index) {
+                    title.fields = preset.fields.clone();
+                }
+                title.preset = Some(index);
+                Ok(Change::from(true))
+            }
+            Command::DeleteTitlePreset { input, index } => {
+                let title = self.title_mut(*input)?;
+                if *index >= title.presets.len() {
+                    return Err(Rejection::NoSuchPreset(*index));
+                }
+                title.presets.remove(*index);
+                title.preset = match title.preset {
+                    Some(n) if n == *index => None,
+                    Some(n) if n > *index => Some(n - 1),
+                    other => other,
+                };
+                Ok(Change::from(true))
+            }
+            Command::SetTitlePresets {
+                input,
+                presets,
+                selected,
+            } => {
+                if presets.len() > crate::title::MAX_TITLE_PRESETS
+                    || !presets.iter().all(crate::title::TitlePreset::is_valid)
+                    || selected.is_some_and(|n| n >= presets.len())
+                {
+                    return Err(Rejection::InvalidTitlePresets);
+                }
+                let title = self.title_mut(*input)?;
+                let changed = title.presets != *presets || title.preset != *selected;
+                title.presets.clone_from(presets);
+                title.preset = *selected;
+                Ok(Change::from(changed))
+            }
+            Command::SetTitlePosition { input, position } => {
+                if !position.is_valid() {
+                    return Err(Rejection::InvalidTitlePosition);
+                }
+                let title = self.title_mut(*input)?;
+                let changed = title.position != *position;
+                title.position = *position;
                 Ok(Change::from(changed))
             }
             Command::TitleClock {
@@ -2477,6 +2580,19 @@ impl State {
             }
             if let Some(title) = &input.title {
                 let mut commands = Vec::new();
+                if !title.presets.is_empty() {
+                    commands.push(Command::SetTitlePresets {
+                        input: id,
+                        presets: title.presets.clone(),
+                        selected: title.preset,
+                    });
+                }
+                if !title.position.is_default() {
+                    commands.push(Command::SetTitlePosition {
+                        input: id,
+                        position: title.position,
+                    });
+                }
                 if !title.fields.is_empty() {
                     commands.push(Command::SetTitleFields {
                         input: id,

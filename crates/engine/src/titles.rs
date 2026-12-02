@@ -30,23 +30,29 @@ use vma_titles::{
     Values, group_states,
 };
 
-use crate::title::{ClockState, TitleAnimation, TitleMotion, TitleState, TitleTemplate};
+use crate::title::{
+    ClockState, TitleAnimation, TitleMotion, TitlePosition, TitleState, TitleTemplate,
+};
 
 /// Layouts waiting for `vma-title-layout`, at most.
 const LAYOUT_CAPACITY: usize = 256;
 
-/// What a layout prepared for the render thread.
+/// What a layout prepared for the render thread, and what the UI shows of the title.
 #[derive(Debug, Clone, Default)]
 pub struct Prepared {
+    /// The template's name and fields (for the title's settings).
+    pub name: String,
+    pub fields: Vec<vma_titles::template::FieldSpec>,
+    /// The template's canvas (the unit of a title's position).
+    pub canvas: [f32; 2],
     pub group_boxes: [[f32; 4]; MAX_GROUPS],
     pub digit_sets: Vec<DigitSet>,
     pub plan: AnimationPlan,
     /// Canvas pixels to layer pixels.
     pub scale: [f32; 2],
     pub tickers: Vec<Ticker>,
-    /// What could not be drawn (the template unreadable, a colour, an image): logged; shown
-    /// in the title's settings from step 6.
-    #[allow(dead_code, reason = "shown by the title's settings (8A step 6)")]
+    /// What could not be drawn (the template unreadable, a colour, an image): logged and
+    /// shown in the title's settings.
     pub problems: Vec<String>,
 }
 
@@ -78,7 +84,7 @@ impl TitleTiming {
 #[derive(Debug)]
 pub struct TitleSlot {
     pub(crate) layer: TitleLayer,
-    prepared: ArcSwap<Prepared>,
+    prepared: Arc<ArcSwap<Prepared>>,
     timing: ArcSwap<TitleTiming>,
 }
 
@@ -144,6 +150,20 @@ pub(crate) struct LayoutJob {
     slot: Arc<TitleSlot>,
     template: TitleTemplate,
     fields: BTreeMap<String, String>,
+    position: TitlePosition,
+}
+
+/// What each title's last layout prepared, by input: the UI reads its fields and problems.
+#[derive(Debug, Clone, Default)]
+pub struct TitleReports {
+    map: Arc<ArcSwap<BTreeMap<vma_core::InputId, Arc<ArcSwap<Prepared>>>>>,
+}
+
+impl TitleReports {
+    /// What the last layout of `input` prepared (`None`: not a title, or not laid out yet).
+    pub fn get(&self, input: vma_core::InputId) -> Option<Arc<Prepared>> {
+        self.map.load().get(&input).map(|p| p.load_full())
+    }
 }
 
 /// What `vma-control` needs to give titles their slots.
@@ -159,7 +179,7 @@ impl TitleFactory {
     fn slot(&self) -> Arc<TitleSlot> {
         Arc::new(TitleSlot {
             layer: TitleLayer::new(&self.device, &self.renderer, self.resolution),
-            prepared: ArcSwap::from_pointee(Prepared::default()),
+            prepared: Arc::new(ArcSwap::from_pointee(Prepared::default())),
             timing: ArcSwap::from_pointee(TitleTiming::default()),
         })
     }
@@ -265,8 +285,10 @@ impl LayoutWorker {
         };
         let values = Values(job.fields.clone().into_iter().collect());
         let (w, h) = (self.resolution.width(), self.resolution.height());
+        let p = job.position;
+        let placed = template.placed([p.x as f32, p.y as f32], f32::from(p.scale_pct) / 100.0);
         let built = vma_titles::build(
-            &template,
+            &placed,
             &values,
             &NoData,
             &self.fonts,
@@ -294,9 +316,12 @@ impl LayoutWorker {
         }
         job.slot.layer.set_instances(&self.queue, &built.quads);
         job.slot.prepared.store(Arc::new(Prepared {
+            name: template.name.clone(),
+            fields: template.fields.clone(),
+            canvas: template.canvas,
             group_boxes: built.group_boxes,
             digit_sets: built.digit_sets,
-            plan: AnimationPlan::new(&template),
+            plan: AnimationPlan::new(&placed),
             scale: [w as f32 / template.canvas[0], h as f32 / template.canvas[1]],
             tickers: built.tickers,
             problems: built.problems,
@@ -348,6 +373,7 @@ fn read_template(path: &PathBuf) -> Result<Template, String> {
 #[derive(Debug, Default)]
 pub(crate) struct TitleSync {
     factory: Option<TitleFactory>,
+    reports: TitleReports,
     entries: Vec<TitleEntry>,
     next_serial: u64,
 }
@@ -359,7 +385,7 @@ struct TitleEntry {
     slot: Arc<TitleSlot>,
     timing: TitleTiming,
     /// The template and values last handed to `vma-title-layout`.
-    laid_out: Option<(TitleTemplate, BTreeMap<String, String>)>,
+    laid_out: Option<(TitleTemplate, BTreeMap<String, String>, TitlePosition)>,
 }
 
 impl TitleSync {
@@ -410,12 +436,13 @@ impl TitleSync {
                 entry.slot.timing.store(Arc::new(timing));
                 entry.timing = timing;
             }
-            let wanted = (template.clone(), title.fields.clone());
+            let wanted = (template.clone(), title.fields.clone(), title.position);
             if entry.laid_out.as_ref() != Some(&wanted) {
                 let job = LayoutJob {
                     slot: Arc::clone(&entry.slot),
                     template: wanted.0.clone(),
                     fields: wanted.1.clone(),
+                    position: wanted.2,
                 };
                 match factory.jobs.try_send(job) {
                     Ok(()) => entry.laid_out = Some(wanted),
@@ -427,9 +454,48 @@ impl TitleSync {
                 }
             }
         }
+        let same = {
+            let map = self.reports.map.load();
+            map.len() == self.entries.len()
+                && self.entries.iter().all(|e| {
+                    map.get(&e.input)
+                        .is_some_and(|p| Arc::ptr_eq(p, &e.slot.prepared))
+                })
+        };
+        if !same {
+            let map = self
+                .entries
+                .iter()
+                .map(|e| (e.input, Arc::clone(&e.slot.prepared)))
+                .collect();
+            self.reports.map.store(Arc::new(map));
+        }
         self.entries
             .iter()
             .map(|e| (e.input, e.serial, Arc::clone(&e.slot)))
             .collect()
+    }
+
+    /// The UI's view of each title's layout.
+    pub(crate) fn reports(&self) -> TitleReports {
+        self.reports.clone()
+    }
+
+    /// How long `input`'s exit animation lasts: from its last layout, else (no GPU, not laid
+    /// out yet) from its template when it is one of VMA's.
+    pub(crate) fn exit_ms(&self, input: vma_core::InputId, template: &TitleTemplate) -> u32 {
+        let laid_out = self
+            .entries
+            .iter()
+            .find(|e| e.input == input)
+            .map(|e| e.slot.prepared.load())
+            .filter(|p| !p.name.is_empty())
+            .map(|p| p.plan.exit_ms);
+        laid_out.unwrap_or_else(|| match template {
+            TitleTemplate::Builtin(name) => vma_titles::builtin(name)
+                .and_then(|json| Template::parse(json).ok())
+                .map_or(0, |t| AnimationPlan::new(&t).exit_ms),
+            TitleTemplate::File(_) => 0,
+        })
     }
 }

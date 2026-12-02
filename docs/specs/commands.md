@@ -384,6 +384,31 @@ apportées en codant (à relire) :
 - Tests : `control::tests::{title_commands_are_dated_checked_and_replayed,
   titles_are_kept_in_the_project}`, `title::tests::*`.
 
+### Étape 6 (préréglages, position, overlays)
+- **Préréglages** (`TitleState::presets`, `preset` : le dernier rappelé ou enregistré) :
+  `SaveTitlePreset { input, name, index }` enregistre les valeurs posées (à la place du
+  préréglage `index`, ou à la fin) ; `SelectTitlePreset { input, index }` : les valeurs
+  deviennent celles du préréglage (les autres reviennent au défaut) ; `StepTitlePreset { input,
+  forward }` : suivant / précédent, en boucle ; `DeleteTitlePreset { input, index }` ;
+  `SetTitlePresets { input, presets, selected }` : tous d'un coup (import CSV, projet).
+  1000 au plus, noms de 64 caractères. Refus : `NoSuchPreset`, `InvalidTitlePresets`.
+- `SetTitlePosition { input, position: { x, y, scale_pct } }` : décalage en pixels du canevas
+  du modèle (±4000), taille de 10 à 400 % autour du centre de son contenu ; appliqué à la mise
+  en page (boîtes, tailles de texte, arrondis, glissés, défilants). Refus :
+  `InvalidTitlePosition`.
+- **Overlays** (`vma-control`) : un titre qui entre dans un overlay reçoit `TitleAnimate In`.
+  `OverlayOut` (ou `OverlayToggle` qui le sort) d'un titre qui a une animation de sortie :
+  `TitleAnimate Out` tout de suite, le canal reste allumé, puis `OverlayOff` à la fin de
+  l'animation (le titre est déjà caché). Revenu avant la fin (`OverlayIn`, `OverlayToggle`) :
+  `TitleAnimate In`, rien n'est retiré ; `OverlayOff` et `OverlayAllOff` retirent tout de suite.
+  Un titre qui arrive au Program ou au Preview après sa sortie reçoit `TitleAnimate In` (il
+  resterait caché). Les commandes dérivées sont journalisées sous l'identifiant et la source
+  de la commande d'origine.
+- `TitleState::ticker_since_ns` : les défilants repartent à chaque `TitleAnimate In`.
+- **Projet** : préréglages, préréglage choisi et position gardés ; rechargés par
+  `SetTitlePresets` et `SetTitlePosition`.
+- Tests : `control::tests::{title_presets_and_position, titles_animate_in_and_out_of_overlays}`.
+
 ## Phase 5 — Raccourcis clavier (étape 11, 2026-12-02)
 - `SetShortcuts { shortcuts }` : les raccourcis **du projet** (« locaux »), tous à la fois, dans
   leur ordre (`State::shortcuts`, gardés dans le projet : `shortcuts`, absent s'il n'y en a

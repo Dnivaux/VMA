@@ -393,3 +393,27 @@ fn a_ticker_is_checked() {
         other => panic!("{other:?}"),
     }
 }
+
+/// A title's size and position: moved, and scaled around the centre of its content.
+#[test]
+fn a_template_is_placed_and_scaled() {
+    let t = Template::parse(&lower_third("")).unwrap();
+    // The content: x 80–980, y 860–1015 (the role's line goes below the bar).
+    assert_eq!(t.content_box(), Some([80.0, 860.0, 900.0, 155.0]));
+    assert_eq!(t.placed([0.0, 0.0], 1.0), t);
+    let p = t.placed([100.0, -50.0], 0.5);
+    // Centre (530, 937.5): the bar's left at 530 - 225 + 100, its top 937.5 - 38.75 - 50.
+    match &p.elements[0] {
+        vma_titles::template::Element::Rect(r) => {
+            assert_eq!(r.area, [405.0, 848.75, 450.0, 55.0]);
+            assert_eq!(r.radius, 6.0);
+            assert_eq!(r.outline_width, 1.5);
+        }
+        other => panic!("{other:?}"),
+    }
+    match &p.elements[1] {
+        vma_titles::template::Element::Text(x) => assert_eq!(x.size, 32.0),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(p.animations.entry[2].distance, 20.0);
+}

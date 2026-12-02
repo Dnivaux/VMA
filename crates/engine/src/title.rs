@@ -18,6 +18,10 @@ pub const MAX_TITLE_VALUE: usize = 4096;
 pub const TITLE_CLOCKS: u8 = 32;
 /// Longest clock, in milliseconds (100 hours).
 pub const MAX_CLOCK_MS: u32 = 100 * 3600 * 1000;
+/// Presets of a title, at most.
+pub const MAX_TITLE_PRESETS: usize = 1000;
+/// Longest name of a preset, in characters.
+pub const MAX_PRESET_NAME: usize = 64;
 
 /// The template of a title: one of VMA's, or a file of the operator's (ADR 0021 § 2).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -41,6 +45,67 @@ pub struct TitleState {
     /// the start of the stream clock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ticker_since_ns: Option<u64>,
+    /// Saved sets of values (`SelectTitlePreset`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub presets: Vec<TitlePreset>,
+    /// The preset last recalled or saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<usize>,
+    /// Where the title is drawn and how big.
+    #[serde(default, skip_serializing_if = "TitlePosition::is_default")]
+    pub position: TitlePosition,
+}
+
+/// A saved set of a title's values.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TitlePreset {
+    pub name: String,
+    pub fields: BTreeMap<String, String>,
+}
+
+impl TitlePreset {
+    pub fn is_valid(&self) -> bool {
+        self.name.chars().count() <= MAX_PRESET_NAME
+            && self.fields.len() <= MAX_TITLE_FIELDS
+            && self
+                .fields
+                .iter()
+                .all(|(k, v)| valid_field_name(k) && v.len() <= MAX_TITLE_VALUE)
+    }
+}
+
+/// A title moved and scaled: `x`, `y` in pixels of its template's canvas (1920 × 1080 for
+/// VMA's), `scale_pct` around the centre of its content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TitlePosition {
+    pub x: i32,
+    pub y: i32,
+    pub scale_pct: u16,
+}
+
+impl Default for TitlePosition {
+    fn default() -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            scale_pct: 100,
+        }
+    }
+}
+
+impl TitlePosition {
+    pub const MAX_OFFSET: i32 = 4000;
+    pub const SCALE_PCT: std::ops::RangeInclusive<u16> = 10..=400;
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn is_valid(&self) -> bool {
+        self.x.abs() <= Self::MAX_OFFSET
+            && self.y.abs() <= Self::MAX_OFFSET
+            && Self::SCALE_PCT.contains(&self.scale_pct)
+    }
 }
 
 /// A clock: counts down (to zero, where it stays) or up from `base_ms`.

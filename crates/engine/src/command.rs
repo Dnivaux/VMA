@@ -392,6 +392,40 @@ pub enum Command {
     ResetTitleFields {
         input: InputId,
     },
+    /// Saves a title's values as a preset: replaces preset `index`, or is added after the
+    /// others (`None`).
+    SaveTitlePreset {
+        input: InputId,
+        name: String,
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// A title's values become those of preset `index` (the others back to their defaults).
+    SelectTitlePreset {
+        input: InputId,
+        index: usize,
+    },
+    /// The next preset (or the previous), round.
+    StepTitlePreset {
+        input: InputId,
+        forward: bool,
+    },
+    DeleteTitlePreset {
+        input: InputId,
+        index: usize,
+    },
+    /// Every preset of a title at once (an import, a project), and the one selected.
+    SetTitlePresets {
+        input: InputId,
+        presets: Vec<crate::title::TitlePreset>,
+        #[serde(default)]
+        selected: Option<usize>,
+    },
+    /// Where a title is drawn and how big.
+    SetTitlePosition {
+        input: InputId,
+        position: crate::title::TitlePosition,
+    },
     /// A clock of a title (0 to 31). `at_ns` is the instant `vma-control` receives it (as a
     /// replay mark): the journal replays it.
     TitleClock {

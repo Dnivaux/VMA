@@ -157,6 +157,7 @@ pub struct RenderEngine {
     audio_meters: AudioMeters,
     audio_stats: Arc<AudioStats>,
     input_stats: InputStatsReader,
+    title_reports: crate::titles::TitleReports,
     timelines: Timelines,
     outputs: OutputHub,
     ticks: TickGrid,
@@ -349,6 +350,7 @@ impl RenderEngine {
             crate::titles::spawn_layout(&device, queue.clone(), config.resolution)?;
         controller.set_titles(title_factory);
         let input_stats = controller.input_stats();
+        let title_reports = controller.title_reports();
         let timelines = Timelines::default();
         let (commands, command_rx) = command_channel();
         // Keys of new inputs differ from one run to the next, and the journal has the seed
@@ -469,6 +471,7 @@ impl RenderEngine {
                 audio_meters,
                 audio_stats,
                 input_stats,
+                title_reports,
                 timelines: timelines.clone(),
                 outputs: outputs.clone(),
                 ticks,
@@ -545,6 +548,11 @@ impl RenderEngine {
     /// Per-input statistics of the picture feeds (clonable).
     pub fn input_stats(&self) -> InputStatsReader {
         self.input_stats.clone()
+    }
+
+    /// What each title's last layout prepared: its template's fields, its problems.
+    pub fn title_reports(&self) -> crate::titles::TitleReports {
+        self.title_reports.clone()
     }
 
     /// Attaches outputs to the frames of the output stage (clonable).

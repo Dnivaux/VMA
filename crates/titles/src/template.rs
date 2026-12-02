@@ -95,6 +95,19 @@ pub enum Element {
     Ticker(TickerElement),
 }
 
+impl Element {
+    /// Its box, in canvas pixels.
+    pub fn area(&self) -> [f32; 4] {
+        match self {
+            Element::Rect(r) => r.area,
+            Element::Text(t) => t.area,
+            Element::Image(i) => i.area,
+            Element::Clock(c) => c.area,
+            Element::Ticker(t) => t.area,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Side {
@@ -488,6 +501,77 @@ impl Template {
         self.fields
             .iter()
             .find(|f| f.name.eq_ignore_ascii_case(name))
+    }
+
+    /// The box around every element (canvas pixels), `None` without elements.
+    pub fn content_box(&self) -> Option<[f32; 4]> {
+        let mut out: Option<[f32; 4]> = None;
+        for e in &self.elements {
+            let a = e.area();
+            out = Some(match out {
+                None => a,
+                Some(b) => {
+                    let (x0, y0) = (b[0].min(a[0]), b[1].min(a[1]));
+                    let x1 = (b[0] + b[2]).max(a[0] + a[2]);
+                    let y1 = (b[1] + b[3]).max(a[1] + a[3]);
+                    [x0, y0, x1 - x0, y1 - y0]
+                }
+            });
+        }
+        out
+    }
+
+    /// The template moved by `offset` canvas pixels and scaled by `scale` around the centre
+    /// of its content (a title's size and position): boxes, text sizes, radii, outlines,
+    /// slides and tickers alike.
+    pub fn placed(&self, offset: [f32; 2], scale: f32) -> Template {
+        let mut out = self.clone();
+        if offset == [0.0, 0.0] && scale == 1.0 {
+            return out;
+        }
+        let Some(content) = self.content_box() else {
+            return out;
+        };
+        let centre = [content[0] + content[2] / 2.0, content[1] + content[3] / 2.0];
+        let place = |a: &mut [f32; 4]| {
+            a[0] = centre[0] + (a[0] - centre[0]) * scale + offset[0];
+            a[1] = centre[1] + (a[1] - centre[1]) * scale + offset[1];
+            a[2] *= scale;
+            a[3] *= scale;
+        };
+        for e in &mut out.elements {
+            match e {
+                Element::Rect(r) => {
+                    place(&mut r.area);
+                    r.radius *= scale;
+                    r.outline_width *= scale;
+                }
+                Element::Text(t) => {
+                    place(&mut t.area);
+                    t.size *= scale;
+                }
+                Element::Image(i) => place(&mut i.area),
+                Element::Clock(c) => {
+                    place(&mut c.area);
+                    c.size *= scale;
+                }
+                Element::Ticker(t) => {
+                    place(&mut t.area);
+                    t.size *= scale;
+                    t.speed *= scale;
+                    t.gap *= scale;
+                }
+            }
+        }
+        for a in out
+            .animations
+            .entry
+            .iter_mut()
+            .chain(out.animations.exit.iter_mut())
+        {
+            a.distance *= scale;
+        }
+        out
     }
 
     /// The groups' names, the unnamed group first: an element's group is its place here.

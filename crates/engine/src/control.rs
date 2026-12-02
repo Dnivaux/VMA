@@ -21,8 +21,9 @@ use crate::multiview::MultiviewWriter;
 use crate::plan::PlanWriter;
 use crate::sequencer::RenderFeedback;
 use crate::sources::{SourceSync, SourceUpdate};
-use crate::state::{Event, IoRequest, State};
-use vma_core::{InputId, OutputId};
+use crate::state::{Event, IoRequest, Rejection, State};
+use crate::title::TitleMotion;
+use vma_core::{InputId, OutputId, OverlayChannel};
 
 /// Commands waiting to be applied before `send` reports the channel full.
 const COMMAND_CAPACITY: usize = 1024;
@@ -172,6 +173,31 @@ pub fn headless(state: State) -> std::io::Result<(CommandSender, StateReader)> {
             }
         })?;
     Ok((sender, reader))
+}
+
+/// The titles in an overlay, and the titles on the Program or the Preview.
+struct OnAirTitles {
+    overlays: [Option<InputId>; OverlayChannel::COUNT],
+    shown: [Option<InputId>; 2],
+}
+
+impl OnAirTitles {
+    fn of(state: &State) -> Self {
+        let title = |input: Option<InputId>| {
+            input.filter(|i| {
+                state
+                    .input(*i)
+                    .is_some_and(|i| matches!(i.spec, crate::command::InputSpec::Title { .. }))
+            })
+        };
+        Self {
+            overlays: OverlayChannel::ALL.map(|c| {
+                let o = state.overlay(c);
+                title(o.input.filter(|i| o.shows(*i)))
+            }),
+            shown: [title(state.program), title(state.preview)],
+        }
+    }
 }
 
 /// A mark is the instant it arrives, written in the command: the journal replays it.
@@ -402,6 +428,18 @@ pub(crate) struct Controller {
     stream_clock: vma_clock::StreamClock,
     /// When the operator's hold on the automates ends (ADR 0020).
     wall: WallClock,
+    /// Per overlay channel: a title playing its exit animation, taken out when it ends.
+    title_exits: [Option<TitleExit>; OverlayChannel::COUNT],
+}
+
+/// A title leaving an overlay: its exit animation plays, then the channel goes off.
+#[derive(Debug, Clone, Copy)]
+struct TitleExit {
+    input: InputId,
+    /// When the channel goes off (stream clock).
+    at_ns: u64,
+    id: CommandId,
+    source: Source,
 }
 
 /// UTC wall clock in milliseconds since 1970 (the operator's hold; never used for timing
@@ -470,14 +508,19 @@ impl Controller {
                 grace_over: false,
                 stream_clock: vma_clock::StreamClock::new(Instant::now(), 0),
                 wall: WallClock::system(),
+                title_exits: [None; OverlayChannel::COUNT],
             },
             reader,
         )
     }
 
-    pub(crate) fn handle(&mut self, mut envelope: Envelope) {
+    pub(crate) fn handle(&mut self, envelope: Envelope) {
+        let Some(mut envelope) = self.title_exit(envelope) else {
+            return;
+        };
         stamp_mark(&mut envelope.command, &self.stream_clock);
         let before = self.state.version;
+        let on_air_before = OnAirTitles::of(&self.state);
         let by = match envelope.source {
             Source::Automate(id) => self.state.automation.automate(id).map(|a| a.name.clone()),
             _ => None,
@@ -528,6 +571,206 @@ impl Controller {
             self.event(Event::AutomationHeld {
                 until_ms: self.wall.now_ms().saturating_add(hold_ms),
             });
+        }
+        if self.state.version != before {
+            self.titles_enter(&on_air_before, envelope.id, envelope.source);
+        }
+    }
+
+    /// A title coming into an overlay plays its entry animation (8A step 6); so does a title
+    /// coming to the Program or the Preview after it left (it would stay hidden).
+    fn titles_enter(&mut self, before: &OnAirTitles, id: CommandId, source: Source) {
+        let after = OnAirTitles::of(&self.state);
+        let entering: Vec<InputId> = after
+            .overlays
+            .iter()
+            .flatten()
+            .filter(|input| !before.overlays.contains(&Some(**input)))
+            .chain(after.shown.iter().flatten().filter(|input| {
+                !before.shown.contains(&Some(**input))
+                    && self
+                        .state
+                        .input(**input)
+                        .and_then(|i| i.title.as_ref())
+                        .and_then(|t| t.animation)
+                        .is_some_and(|a| a.motion == TitleMotion::Out)
+            }))
+            .copied()
+            .collect();
+        for input in entering {
+            self.derived(
+                id,
+                source,
+                Command::TitleAnimate {
+                    input,
+                    motion: TitleMotion::In,
+                    at_ns: None,
+                },
+            );
+        }
+    }
+
+    /// Applies a command that follows from another one (same id and source), journaled.
+    fn derived(&mut self, id: CommandId, source: Source, command: Command) {
+        self.handle(Envelope {
+            id,
+            source,
+            command,
+            reply: None,
+        });
+    }
+
+    /// A title leaving an overlay with an exit animation: the animation starts now and the
+    /// channel goes off when it ends (`poll_title_exits`); the command is answered at once.
+    /// Commands on a channel whose title is leaving end its exit. `None`: the command was
+    /// dealt with here.
+    fn title_exit(&mut self, envelope: Envelope) -> Option<Envelope> {
+        let leaving = |c: &Self, channel: OverlayChannel| {
+            c.title_exits
+                .get(channel.number().saturating_sub(1) as usize)
+                .copied()
+                .flatten()
+        };
+        let (channel, toggled) = match &envelope.command {
+            Command::OverlayOut { channel } => (*channel, None),
+            Command::OverlayToggle { channel, input } => (*channel, Some(*input)),
+            Command::OverlayIn { channel, input } => {
+                // Back in before it was off: its entry again.
+                if let Some(exit) = leaving(self, *channel) {
+                    self.cancel_exit(*channel);
+                    if exit.input == *input {
+                        self.derived(
+                            envelope.id,
+                            envelope.source,
+                            Command::TitleAnimate {
+                                input: *input,
+                                motion: TitleMotion::In,
+                                at_ns: None,
+                            },
+                        );
+                    }
+                }
+                return Some(envelope);
+            }
+            Command::OverlayOff { channel } => {
+                self.cancel_exit(*channel);
+                return Some(envelope);
+            }
+            Command::OverlayAllOff => {
+                for channel in OverlayChannel::ALL {
+                    self.cancel_exit(channel);
+                }
+                return Some(envelope);
+            }
+            _ => return Some(envelope),
+        };
+        if let Some(exit) = leaving(self, channel) {
+            if toggled == Some(exit.input) {
+                // Toggled back while leaving: in again.
+                self.cancel_exit(channel);
+                self.derived(
+                    envelope.id,
+                    envelope.source,
+                    Command::TitleAnimate {
+                        input: exit.input,
+                        motion: TitleMotion::In,
+                        at_ns: None,
+                    },
+                );
+                self.answer(envelope, Ok(()));
+                return None;
+            }
+            if toggled.is_none() {
+                // Already leaving.
+                self.answer(envelope, Ok(()));
+                return None;
+            }
+            // Toggling another input: it comes in instead.
+            self.cancel_exit(channel);
+            return Some(envelope);
+        }
+        let o = *self.state.overlay(channel);
+        let Some(input) = o.input.filter(|i| o.shows(*i)) else {
+            return Some(envelope);
+        };
+        if toggled.is_some_and(|t| t != input) {
+            return Some(envelope);
+        }
+        let Some(crate::command::InputSpec::Title { template }) =
+            self.state.input(input).map(|i| &i.spec)
+        else {
+            return Some(envelope);
+        };
+        let exit_ms = self.sources.titles.exit_ms(input, template);
+        if exit_ms == 0 {
+            return Some(envelope);
+        }
+        self.derived(
+            envelope.id,
+            envelope.source,
+            Command::TitleAnimate {
+                input,
+                motion: TitleMotion::Out,
+                at_ns: None,
+            },
+        );
+        if let Some(slot) = self
+            .title_exits
+            .get_mut(channel.number().saturating_sub(1) as usize)
+        {
+            *slot = Some(TitleExit {
+                input,
+                at_ns: self
+                    .stream_clock
+                    .now()
+                    .saturating_add(u64::from(exit_ms) * 1_000_000),
+                id: envelope.id,
+                source: envelope.source,
+            });
+        }
+        self.answer(envelope, Ok(()));
+        None
+    }
+
+    fn cancel_exit(&mut self, channel: OverlayChannel) {
+        if let Some(slot) = self
+            .title_exits
+            .get_mut(channel.number().saturating_sub(1) as usize)
+        {
+            *slot = None;
+        }
+    }
+
+    /// Answers a command dealt with without applying it.
+    fn answer(&self, envelope: Envelope, result: Result<(), Rejection>) {
+        if let Some(reply) = envelope.reply {
+            reply(envelope.id, &Outcome::from(&result));
+        }
+    }
+
+    /// Takes off the channels whose title has finished leaving (at once: it is hidden).
+    pub(crate) fn poll_title_exits(&mut self) {
+        let now = self.stream_clock.now();
+        self.poll_title_exits_at(now);
+    }
+
+    fn poll_title_exits_at(&mut self, now_ns: u64) {
+        for channel in OverlayChannel::ALL {
+            let Some(exit) = self
+                .title_exits
+                .get(channel.number().saturating_sub(1) as usize)
+                .copied()
+                .flatten()
+            else {
+                continue;
+            };
+            if now_ns < exit.at_ns {
+                continue;
+            }
+            self.cancel_exit(channel);
+            if self.state.overlay(channel).shows(exit.input) {
+                self.derived(exit.id, exit.source, Command::OverlayOff { channel });
+            }
         }
     }
 
@@ -691,6 +934,10 @@ impl Controller {
 
     pub(crate) fn input_stats(&self) -> InputStatsReader {
         self.input_stats.clone()
+    }
+
+    pub(crate) fn title_reports(&self) -> crate::titles::TitleReports {
+        self.sources.titles.reports()
     }
 
     /// Attaches a new picture feed to its input (if it still exists and takes pictures from
@@ -888,6 +1135,7 @@ pub(crate) fn spawn(
                 controller.flush_sources();
                 controller.poll_feedback();
                 controller.poll_automation();
+                controller.poll_title_exits();
             }
             tracing::info!("control thread stopped");
         })
@@ -1730,6 +1978,215 @@ mod tests {
         assert_ne!(old, json, "{json}");
         let back: crate::project::ProjectSnapshot = serde_json::from_str(&old).unwrap();
         assert!(back.inputs[0].title.is_none());
+    }
+
+    /// H7: presets saved, recalled, stepped round, deleted, imported, kept in the project;
+    /// a title's position likewise.
+    #[test]
+    fn title_presets_and_position() {
+        use crate::title::{TitlePosition, TitlePreset, TitleTemplate};
+        let mut state = State::new(Format {
+            rate: FrameRate::FPS_50,
+            resolution: Resolution::HD_1080,
+        });
+        state
+            .apply(&Command::AddInput {
+                spec: InputSpec::Title {
+                    template: TitleTemplate::Builtin("bandeau".into()),
+                },
+                name: None,
+            })
+            .unwrap();
+        let id = state.inputs[0].id;
+        let set = |state: &mut State, name: &str| {
+            state
+                .apply(&Command::SetTitleFields {
+                    input: id,
+                    fields: vec![("Nom".into(), name.into())],
+                })
+                .unwrap();
+        };
+        let save = |state: &mut State, name: &str, index| {
+            state
+                .apply(&Command::SaveTitlePreset {
+                    input: id,
+                    name: name.into(),
+                    index,
+                })
+                .unwrap();
+        };
+        let title = |state: &State| state.inputs[0].title.clone().unwrap();
+        let nom = |state: &State| title(state).fields.get("Nom").cloned();
+        set(&mut state, "Zoë Martin");
+        save(&mut state, "Gardienne", None);
+        set(&mut state, "Kévin Moreau");
+        save(&mut state, "Entraîneur", None);
+        set(&mut state, "Lina Roux");
+        save(&mut state, "Arbitre", None);
+        assert_eq!(title(&state).presets.len(), 3);
+        assert_eq!(title(&state).preset, Some(2));
+        state
+            .apply(&Command::SelectTitlePreset {
+                input: id,
+                index: 0,
+            })
+            .unwrap();
+        assert_eq!(nom(&state).as_deref(), Some("Zoë Martin"));
+        // Round: previous of the first is the last.
+        state
+            .apply(&Command::StepTitlePreset {
+                input: id,
+                forward: false,
+            })
+            .unwrap();
+        assert_eq!(nom(&state).as_deref(), Some("Lina Roux"));
+        state
+            .apply(&Command::StepTitlePreset {
+                input: id,
+                forward: true,
+            })
+            .unwrap();
+        assert_eq!(
+            (nom(&state).as_deref(), title(&state).preset),
+            (Some("Zoë Martin"), Some(0))
+        );
+        // Saved over: the second one replaced.
+        set(&mut state, "Kévin Moreau-Petit");
+        save(&mut state, "Entraîneur", Some(1));
+        assert_eq!(
+            title(&state).presets[1]
+                .fields
+                .get("Nom")
+                .map(String::as_str),
+            Some("Kévin Moreau-Petit")
+        );
+        state
+            .apply(&Command::DeleteTitlePreset {
+                input: id,
+                index: 0,
+            })
+            .unwrap();
+        assert_eq!(title(&state).preset, Some(0), "the selected one moved up");
+        assert_eq!(
+            state.apply(&Command::SelectTitlePreset {
+                input: id,
+                index: 5
+            }),
+            Err(Rejection::NoSuchPreset(5))
+        );
+        assert_eq!(
+            state.apply(&Command::SetTitlePresets {
+                input: id,
+                presets: vec![TitlePreset {
+                    name: "x".into(),
+                    fields: [("Pas un nom".to_owned(), String::new())].into(),
+                }],
+                selected: None,
+            }),
+            Err(Rejection::InvalidTitlePresets)
+        );
+        let position = TitlePosition {
+            x: -40,
+            y: 25,
+            scale_pct: 80,
+        };
+        state
+            .apply(&Command::SetTitlePosition {
+                input: id,
+                position,
+            })
+            .unwrap();
+        assert_eq!(
+            state.apply(&Command::SetTitlePosition {
+                input: id,
+                position: TitlePosition {
+                    scale_pct: 5,
+                    ..position
+                },
+            }),
+            Err(Rejection::InvalidTitlePosition)
+        );
+        let mut other = State::new(state.format);
+        other
+            .apply(&Command::LoadProject {
+                project: Box::new(state.project()),
+            })
+            .unwrap();
+        assert!(other.load_problems.is_empty(), "{:?}", other.load_problems);
+        let (a, b) = (title(&state), title(&other));
+        assert_eq!(
+            (&a.presets, a.preset, a.position, &a.fields),
+            (&b.presets, b.preset, b.position, &b.fields)
+        );
+    }
+
+    /// H3: a title coming into an overlay plays its entry; taken out, it plays its exit while
+    /// the channel stays on, and the channel goes off when the exit has ended. Toggled back
+    /// meanwhile, it enters again; `OverlayOff` takes it off at once.
+    #[test]
+    fn titles_animate_in_and_out_of_overlays() {
+        use crate::title::{TitleMotion, TitleTemplate};
+        let mut rig = Rig::new(FrameRate::FPS_50);
+        let epoch = Instant::now();
+        rig.controller
+            .set_stream_clock(vma_clock::StreamClock::new(epoch, 0));
+        rig.color();
+        let colour = rig.controller.state().inputs[0].id;
+        rig.send(Command::AddInput {
+            spec: InputSpec::Title {
+                template: TitleTemplate::Builtin("bandeau".into()),
+            },
+            name: None,
+        });
+        let id = rig.controller.state().inputs[1].id;
+        let channel = OverlayChannel::ALL[0];
+        let motion = |rig: &Rig| {
+            rig.controller.state().inputs[1]
+                .title
+                .as_ref()
+                .unwrap()
+                .animation
+                .map(|a| a.motion)
+        };
+        let on = |rig: &Rig| rig.controller.state().overlay(channel).shows(id);
+        rig.send(Command::OverlayIn { channel, input: id });
+        assert_eq!(motion(&rig), Some(TitleMotion::In));
+        assert!(on(&rig));
+        // Out: the exit (250 ms for « bandeau ») plays, the channel stays on meanwhile.
+        rig.send(Command::OverlayOut { channel });
+        assert_eq!(motion(&rig), Some(TitleMotion::Out));
+        assert!(on(&rig), "still on while it leaves");
+        rig.controller.poll_title_exits_at(1_000_000);
+        assert!(on(&rig));
+        // Toggled back before the end: in again, nothing left to take off.
+        rig.send(Command::OverlayToggle { channel, input: id });
+        assert_eq!(motion(&rig), Some(TitleMotion::In));
+        rig.controller.poll_title_exits_at(u64::MAX);
+        assert!(on(&rig));
+        // Out again, and the exit's end passes: off.
+        rig.send(Command::OverlayToggle { channel, input: id });
+        assert!(on(&rig));
+        rig.controller.poll_title_exits_at(u64::MAX);
+        assert!(!on(&rig));
+        assert!(rig.controller.state().overlay(channel).immediate);
+        // In and off at once: no exit.
+        rig.send(Command::OverlayIn { channel, input: id });
+        rig.send(Command::OverlayOff { channel });
+        assert!(!on(&rig));
+        assert_eq!(motion(&rig), Some(TitleMotion::In));
+        // Its exit played, then cut to the Program: it enters there instead of staying hidden.
+        rig.send(Command::OverlayIn { channel, input: id });
+        rig.send(Command::OverlayOut { channel });
+        rig.controller.poll_title_exits_at(u64::MAX);
+        assert_eq!(motion(&rig), Some(TitleMotion::Out));
+        rig.send(Command::SetPreview { input: colour });
+        assert_eq!(motion(&rig), Some(TitleMotion::Out));
+        rig.send(Command::SetPreview { input: id });
+        assert_eq!(motion(&rig), Some(TitleMotion::In));
+        // Every step is in the journal (the derived ones under the command's id).
+        let text = rig.journal_text();
+        assert!(text.contains("TitleAnimate"), "{text}");
+        assert!(text.contains("OverlayOff"), "{text}");
     }
 
     /// F3: a mark is stamped with the instant it arrives, on the pipelines' clock; the
