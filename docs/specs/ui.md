@@ -461,3 +461,10 @@ Dans les réglages d'un input caméra, SRT ou NDI® (ou d'un input virtuel), sec
   x / y en pixels du modèle et **Taille** en %, « Remettre ».
 - Tests : `switcher::{titles_are_added_from_the_menu, a_title_is_edited_in_its_settings}`,
   `title_settings::tests::*` (CSV aller-retour, durées).
+- **Source de données** (étape 8) : « Fichier… » (CSV, tableur, JSON, XML, RSS, texte) ou
+  « ou l'adresse » (http(s), lien Google Sheets) puis « Lire l'adresse » ; ensuite : le lieu,
+  « Changer de fichier… », « Retirer la source », ce qui a été lu (« n ligne(s), m colonne(s) »)
+  ou l'erreur (couleur d'alerte) ; format (Automatique…), « 1re ligne : noms des colonnes »,
+  feuille (tableur), éléments (XML) ; la colonne de chaque champ ; la ligne (précédente /
+  suivante, numéro, « sur n ») ; « Avance automatique toutes les n s », « En boucle » ; « Relue
+  toutes les n s » (adresses). Test : `switcher::a_title_follows_a_data_source`.

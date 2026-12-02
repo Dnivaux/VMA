@@ -39,6 +39,12 @@ pub(super) fn resolve(cx: &Ctx<'_>, name: &str) -> Option<Result<Vec<Command>, C
             | "previoustitlepreset"
             | "titlebeginanimation"
             | "adjusttitlenumber"
+            | "datasourcenextrow"
+            | "datasourcepreviousrow"
+            | "datasourceselectrow"
+            | "datasourceautonexton"
+            | "datasourceautonextoff"
+            | "datasourceautonextonoff"
     );
     known.then(|| title_call(cx, name))
 }
@@ -149,6 +155,44 @@ fn title_call(cx: &Ctx<'_>, name: &str) -> Result<Vec<Command>, CompatError> {
             input,
             forward: name == "nexttitlepreset",
         }),
+        // Data sources (step 8): the title's own; `Value` of SelectRow: the row from 0 (or
+        // the last of « source,table,row »).
+        "datasourcenextrow" | "datasourcepreviousrow" => one(Command::StepDataRow {
+            input,
+            forward: name == "datasourcenextrow",
+        }),
+        "datasourceselectrow" => {
+            let value = cx.value()?;
+            let row: usize = value
+                .rsplit(',')
+                .next()
+                .unwrap_or(value)
+                .trim()
+                .parse()
+                .map_err(|_| cx.invalid("Value", value))?;
+            one(Command::SelectDataRow { input, row })
+        }
+        "datasourceautonexton" | "datasourceautonextoff" | "datasourceautonextonoff" => {
+            let mut source = title
+                .source
+                .clone()
+                .ok_or_else(|| CompatError::Refused("this title has no data source".into()))?;
+            let on = match name {
+                "datasourceautonexton" => true,
+                "datasourceautonextoff" => false,
+                _ => source.auto_secs == 0,
+            };
+            // Back on: the last time set, else 5 s.
+            source.auto_secs = if on {
+                title_auto_secs(cx)?.unwrap_or(5)
+            } else {
+                0
+            };
+            one(Command::SetTitleSource {
+                input,
+                source: Some(source),
+            })
+        }
         "titlebeginanimation" => {
             let value = cx.value()?;
             let motion = match value.trim().to_ascii_lowercase().as_str() {
@@ -196,6 +240,20 @@ fn title_call(cx: &Ctx<'_>, name: &str) -> Result<Vec<Command>, CompatError> {
             };
             set(field, text)
         }
+    }
+}
+
+/// `Value` of `DataSourceAutoNextOn`: seconds between rows, if given.
+fn title_auto_secs(cx: &Ctx<'_>) -> Result<Option<u32>, CompatError> {
+    match cx.call.param("Value") {
+        None => Ok(None),
+        Some(v) => v
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|s| (1..=vma_engine::TitleSource::MAX_AUTO_SECS).contains(s))
+            .map(Some)
+            .ok_or_else(|| cx.invalid("Value", v)),
     }
 }
 
@@ -522,5 +580,61 @@ mod tests {
             run(&state, "TitleBeginAnimation", "Input=2&Value=Page1"),
             Err(CompatError::Unsupported(_))
         ));
+    }
+
+    /// H5: the rows of a title's data source.
+    #[test]
+    fn data_source_rows() {
+        let (mut state, id) = state();
+        assert_eq!(
+            run(&state, "DataSourceNextRow", "Input=2").unwrap(),
+            [Command::StepDataRow {
+                input: id,
+                forward: true
+            }]
+        );
+        assert_eq!(
+            run(
+                &state,
+                "DataSourceSelectRow",
+                "Input=2&Value=Joueurs,Feuille1,4"
+            )
+            .unwrap(),
+            [Command::SelectDataRow { input: id, row: 4 }]
+        );
+        assert!(matches!(
+            run(&state, "DataSourceAutoNextOn", "Input=2"),
+            Err(CompatError::Refused(_))
+        ));
+        let source = vma_engine::TitleSource::new(vma_engine::DataLocation::Url(
+            "https://exemple.fr/joueurs.csv".into(),
+        ));
+        state
+            .apply(&Command::SetTitleSource {
+                input: id,
+                source: Some(source.clone()),
+            })
+            .unwrap();
+        let auto = |secs| {
+            vec![Command::SetTitleSource {
+                input: id,
+                source: Some(vma_engine::TitleSource {
+                    auto_secs: secs,
+                    ..source.clone()
+                }),
+            }]
+        };
+        assert_eq!(
+            run(&state, "DataSourceAutoNextOnOff", "Input=2").unwrap(),
+            auto(5)
+        );
+        assert_eq!(
+            run(&state, "DataSourceAutoNextOn", "Input=2&Value=12").unwrap(),
+            auto(12)
+        );
+        assert_eq!(
+            run(&state, "DataSourceAutoNextOff", "Input=2").unwrap(),
+            auto(0)
+        );
     }
 }

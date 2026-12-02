@@ -416,6 +416,24 @@ apportées en codant (à relire) :
   champs, XML) et aux raccourcis (« Champ »). `TitleState::value(name)` : la valeur posée,
   sinon le défaut du modèle.
 - `Shortcut::selected` : le `SelectedName` d'un raccourci (« Champ »).
+
+### Étape 8 (sources de données, ADR 0021 § 6)
+- `SetTitleSource { input, source }` (`None` : aucune) : `TitleSource { location: File(chemin)
+  | Url(adresse), format (Auto, Csv, Json, Text, Spreadsheet, Xml), sheet, path (XML), header,
+  bindings (champ → colonne : nom, ou numéro depuis 1), row, auto_secs (0 : à la main ; 1 h au
+  plus), looping, refresh_secs (adresses, 2 s à 1 h, 10 par défaut) }` ; gardée dans le projet
+  (fichier relatif et absolu : `data_relative`). Un autre lieu ou format oublie ce qui avait été
+  lu. Refus : `InvalidDataSource`.
+- `SelectDataRow { input, row }` (bornée aux lignes lues, s'il y en a) ; `StepDataRow { input,
+  forward }` (en boucle si `looping`, sinon arrêt à la première / dernière). Refus :
+  `NoDataSource`.
+- Source de commande **`Data`** (origine `Data` du journal) : `vma-data` envoie les valeurs de la
+  ligne montrée quand elles changent (`SetTitleFields`) et l'avance automatique (`StepDataRow`) ;
+  le rejeu n'a pas besoin des fichiers.
+- Événement `DataSource { input, status: { rows, columns, error } }` (par `IoEvent::DataSource`) :
+  `TitleState::data` (pas dans le projet).
+- Tests : `vma-data` (`table::tests`, `fetch::tests`, `tests/sources.rs` : fichiers, tableurs,
+  avance, serveur HTTP local, source illisible), `vma-project::a_title_data_file_moves_with_the_show`.
 - **Projet** : préréglages, préréglage choisi et position gardés ; rechargés par
   `SetTitlePresets` et `SetTitlePosition`.
 - Tests : `control::tests::{title_presets_and_position, titles_animate_in_and_out_of_overlays}`.

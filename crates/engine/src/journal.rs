@@ -41,6 +41,8 @@ pub enum Origin {
     /// A state event reported by the render thread.
     Render,
     Automate(crate::automation::AutomateId),
+    /// `vma-data` (a data source's values, its automatic advance).
+    Data,
 }
 
 impl From<Source> for Origin {
@@ -50,6 +52,7 @@ impl From<Source> for Origin {
             Source::Api => Self::Api,
             Source::Script => Self::Script,
             Source::Automate(id) => Self::Automate(id),
+            Source::Data => Self::Data,
         }
     }
 }
@@ -62,6 +65,7 @@ impl Origin {
             Self::Api => Some(Source::Api),
             Self::Script => Some(Source::Script),
             Self::Automate(id) => Some(Source::Automate(id)),
+            Self::Data => Some(Source::Data),
             Self::Render => None,
         }
     }

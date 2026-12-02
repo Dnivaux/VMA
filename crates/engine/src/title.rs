@@ -62,6 +62,129 @@ pub struct TitleState {
     /// project.
     #[serde(default, skip_serializing_if = "TemplateInfo::is_empty")]
     pub template: TemplateInfo,
+    /// The data source its fields follow (Phase 8A step 8), kept in the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<TitleSource>,
+    /// What `vma-data` last read of it (an event): rows, columns, or why it could not. Not in
+    /// the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<DataStatus>,
+}
+
+/// Where a data source is read from.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DataLocation {
+    File(PathBuf),
+    /// `http(s)://…`; a Google Sheets sharing link is read as its CSV export.
+    Url(String),
+}
+
+/// How a data source is written (`Auto`: from its extension, else its content).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DataFormat {
+    #[default]
+    Auto,
+    Csv,
+    Json,
+    /// One row per line.
+    Text,
+    /// XLSX, XLS, ODS.
+    Spreadsheet,
+    /// XML and RSS: the elements at `path`, their children as columns.
+    Xml,
+}
+
+/// A title's data source: where, how, which field follows which column, which row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TitleSource {
+    pub location: DataLocation,
+    #[serde(default)]
+    pub format: DataFormat,
+    /// Spreadsheet: the sheet (empty: the first).
+    #[serde(default)]
+    pub sheet: String,
+    /// XML: the path of the row elements (`rss/channel/item`; empty: the root's children).
+    #[serde(default)]
+    pub path: String,
+    /// The first row names the columns (else they are named `1`, `2`…).
+    #[serde(default = "yes")]
+    pub header: bool,
+    /// Field → column.
+    #[serde(default)]
+    pub bindings: BTreeMap<String, String>,
+    /// The row shown, from 0.
+    #[serde(default)]
+    pub row: usize,
+    /// The next row every `auto_secs` seconds (0: by hand).
+    #[serde(default)]
+    pub auto_secs: u32,
+    /// After the last row, the first (else it stays on the last).
+    #[serde(default = "yes")]
+    pub looping: bool,
+    /// An address is read again every `refresh_secs` seconds.
+    #[serde(default = "ten")]
+    pub refresh_secs: u32,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn ten() -> u32 {
+    10
+}
+
+impl TitleSource {
+    pub const MAX_AUTO_SECS: u32 = 3600;
+    pub const REFRESH_SECS: std::ops::RangeInclusive<u32> = 2..=3600;
+
+    /// A source by `location`, every other setting by default.
+    pub fn new(location: DataLocation) -> Self {
+        Self {
+            location,
+            format: DataFormat::Auto,
+            sheet: String::new(),
+            path: String::new(),
+            header: true,
+            bindings: BTreeMap::new(),
+            row: 0,
+            auto_secs: 0,
+            looping: true,
+            refresh_secs: 10,
+        }
+    }
+
+    pub fn is_valid(&self) -> bool {
+        let location = match &self.location {
+            DataLocation::File(path) => !path.as_os_str().is_empty(),
+            DataLocation::Url(url) => {
+                let url = url.trim().to_ascii_lowercase();
+                (url.starts_with("http://") || url.starts_with("https://")) && url.len() <= 2048
+            }
+        };
+        location
+            && self.sheet.len() <= 256
+            && self.path.len() <= 256
+            && self.bindings.len() <= MAX_TITLE_FIELDS
+            && self
+                .bindings
+                .iter()
+                .all(|(f, c)| valid_field_name(f) && !c.is_empty() && c.len() <= 256)
+            && self.auto_secs <= Self::MAX_AUTO_SECS
+            && Self::REFRESH_SECS.contains(&self.refresh_secs)
+    }
+}
+
+/// What `vma-data` read of a source.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct DataStatus {
+    pub rows: usize,
+    pub columns: Vec<String>,
+    /// Why it could not be read (the last values read are kept).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// What the layout read of a title's template.

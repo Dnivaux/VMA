@@ -112,6 +112,9 @@ pub struct ProjectInput {
     /// project file, ignored here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relative: Option<PathBuf>,
+    /// A title's data file relative to the project's folder (as `relative`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_relative: Option<PathBuf>,
     /// A PTZ camera's address and saved presets (Phase 7A); not whether it answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ptz: Option<crate::ptz::PtzSettings>,
@@ -164,6 +167,7 @@ impl State {
                     looping: i.playback.is_some_and(|p| p.looping),
                     audio: i.audio,
                     relative: None,
+                    data_relative: None,
                     ptz: i.ptz.as_ref().map(|p| p.settings.clone()),
                     title: i.title.as_ref().map(|t| crate::title::TitleState {
                         fields: t.fields.clone(),
@@ -187,6 +191,8 @@ impl State {
                         position: t.position,
                         hidden: t.hidden.clone(),
                         template: crate::title::TemplateInfo::default(),
+                        source: t.source.clone(),
+                        data: None,
                     }),
                 })
                 .collect(),

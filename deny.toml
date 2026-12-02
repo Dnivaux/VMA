@@ -3,6 +3,16 @@
 
 [graph]
 all-features = false
+# The platforms VMA is built for (BRIEF: Linux, Windows; macOS later). Crates only for other
+# targets (e.g. webpki-root-certs, wasm32 only, via rustls-platform-verifier) are not in a
+# binary of VMA.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+]
 
 [advisories]
 version = 2

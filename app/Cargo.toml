@@ -16,6 +16,7 @@ vma-ui.workspace = true
 vma-io-gst.workspace = true
 vma-project.workspace = true
 vma-api.workspace = true
+vma-data.workspace = true
 vma-ptz.workspace = true
 vma-auto.workspace = true
 tungstenite.workspace = true

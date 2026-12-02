@@ -280,6 +280,8 @@ struct App<'a> {
     lost_since: Option<Instant>,
     /// Writes what is pending when the window closes (ADR 0013 § 8).
     _autosaver: Option<vma_project::Autosaver>,
+    /// The titles' data sources (ADR 0021 § 6); stops when dropped.
+    _data: Option<vma_data::DataThread>,
 }
 
 /// What `main` prepares for the window: the journal, the project to open, the stream keys,
@@ -328,7 +330,19 @@ impl<'a> App<'a> {
         // the GPU driver (NVENC) loaded for the first time while that driver initialises
         // Vulkan on another thread deadlocks inside the driver (seen in the tests, ROADMAP
         // Phase 6, 2026-11-13).
-        let io = engine.take_io_port().and_then(|port| {
+        let port = engine.take_io_port();
+        // The titles' data sources: what they read goes to `vma-control` as an event.
+        let data = port.as_ref().map(|p| p.events.clone()).and_then(|events| {
+            let report = move |input, status| {
+                if let Err(e) = events.send(vma_engine::IoEvent::DataSource { input, status }) {
+                    tracing::warn!(error = %e, "data source status dropped");
+                }
+            };
+            vma_data::spawn(engine.state(), engine.commands(), report)
+                .map_err(|e| tracing::error!(error = %e, "data sources thread not started"))
+                .ok()
+        });
+        let io = port.and_then(|port| {
             let io_options = vma_io_gst::IoOptions {
                 headphones: options.headphones,
             };
@@ -579,6 +593,7 @@ impl<'a> App<'a> {
             device_lost_grace: config.device_lost_grace,
             lost_since: None,
             _autosaver: autosaver,
+            _data: data,
         })
     }
 }

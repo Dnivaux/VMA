@@ -258,10 +258,12 @@ modèle (depuis 0), `SelectedName` = son numéro (`1`, `Chrono1`) ; sans, le pre
 | `NextTitlePreset` / `PreviousTitlePreset` | | suivant / précédent, en boucle | oui | d |
 | `TitleBeginAnimation` | Value = `TransitionIn` / `TransitionOut` | animation d'entrée / de sortie (les autres valeurs : refusées) | partiel | d |
 | `AdjustTitleNumber` | champ, Value = ajout (1 par défaut) | **propre à VMA** : nombre du champ plus `Value` | oui | — |
-| `DataSource…` | | sources de données : étape 8 | non | d |
+| `DataSourceNextRow` / `DataSourcePreviousRow` | Input = titre | ligne suivante / précédente (`StepDataRow`) | partiel : la référence nomme la source par `Value`, VMA par le titre | d |
+| `DataSourceSelectRow` | Input, Value = ligne depuis 0 (ou dernier terme de « source,table,ligne ») | `SelectDataRow` | partiel (idem) | d |
+| `DataSourceAutoNextOn` / `Off` / `OnOff` | Input, Value = secondes (On, facultatif) | avance automatique (5 s si rien n'est dit) | partiel (idem) | d |
 
 Tests : `compat::functions::titles::tests::{fields_are_set_by_name_rank_or_kind,
-countdowns_presets_and_animations}`, `compat::xml::tests::a_title_writes_its_fields`.
+countdowns_presets_and_animations, data_source_rows}`, `compat::xml::tests::a_title_writes_its_fields`.
 
 ### Général
 | Fonction | Paramètres | Effet dans VMA | État | Vu |

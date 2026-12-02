@@ -449,6 +449,10 @@ pub enum Rejection {
     InvalidTitlePresets,
     #[error("invalid title position (offset within 4000 px, scale 10 to 400 %)")]
     InvalidTitlePosition,
+    #[error("invalid data source (file or http(s) address, fields, times)")]
+    InvalidDataSource,
+    #[error("this title has no data source")]
+    NoDataSource,
     #[error(
         "invalid title fields (at most {} names of letters, digits and _, values of {} bytes)",
         crate::title::MAX_TITLE_FIELDS,
@@ -665,6 +669,11 @@ pub enum HtmlAction {
 /// Something that happened outside `vma-control` and changes the state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
+    /// `vma-data` read the source of title `input` (or could not).
+    DataSource {
+        input: InputId,
+        status: crate::title::DataStatus,
+    },
     /// The layout of title `input` read its template: its fields and clocks.
     TitleTemplate {
         input: InputId,
@@ -1203,6 +1212,16 @@ impl State {
         let mut io = Vec::new();
         let preview = self.preview;
         let changed = match event {
+            Event::DataSource { input, status } => self
+                .input_mut(*input)
+                .ok()
+                .and_then(|i| i.title.as_mut())
+                .filter(|t| t.source.is_some())
+                .is_some_and(|t| {
+                    let changed = t.data.as_ref() != Some(status);
+                    t.data = Some(status.clone());
+                    changed
+                }),
             Event::TitleTemplate { input, template } => self
                 .input_mut(*input)
                 .ok()
@@ -1534,6 +1553,54 @@ impl State {
                 let changed = title.presets != *presets || title.preset != *selected;
                 title.presets.clone_from(presets);
                 title.preset = *selected;
+                Ok(Change::from(changed))
+            }
+            Command::SetTitleSource { input, source } => {
+                if source.as_ref().is_some_and(|s| !s.is_valid()) {
+                    return Err(Rejection::InvalidDataSource);
+                }
+                let title = self.title_mut(*input)?;
+                let changed = title.source != *source;
+                // Another place or format: what was read of the old one no longer holds.
+                let same_place = |a: &crate::title::TitleSource, b: &crate::title::TitleSource| {
+                    (&a.location, a.format, &a.sheet, &a.path, a.header)
+                        == (&b.location, b.format, &b.sheet, &b.path, b.header)
+                };
+                let keep = match (&title.source, source) {
+                    (Some(a), Some(b)) => same_place(a, b),
+                    _ => false,
+                };
+                if !keep {
+                    title.data = None;
+                }
+                title.source.clone_from(source);
+                Ok(Change::from(changed))
+            }
+            Command::SelectDataRow { input, row } => {
+                let title = self.title_mut(*input)?;
+                let rows = title.data.as_ref().map_or(0, |d| d.rows);
+                let source = title.source.as_mut().ok_or(Rejection::NoDataSource)?;
+                // Rows not read yet: any row; read: within them.
+                let row = if rows > 0 { (*row).min(rows - 1) } else { *row };
+                let changed = source.row != row;
+                source.row = row;
+                Ok(Change::from(changed))
+            }
+            Command::StepDataRow { input, forward } => {
+                let title = self.title_mut(*input)?;
+                let rows = title.data.as_ref().map_or(0, |d| d.rows);
+                let source = title.source.as_mut().ok_or(Rejection::NoDataSource)?;
+                let last = rows.saturating_sub(1);
+                let row = match (*forward, source.looping) {
+                    (true, _) if source.row < last => source.row + 1,
+                    (true, true) => 0,
+                    (true, false) => last,
+                    (false, _) if source.row > 0 => source.row.min(last.max(1)) - 1,
+                    (false, true) => last,
+                    (false, false) => 0,
+                };
+                let changed = source.row != row;
+                source.row = row;
                 Ok(Change::from(changed))
             }
             Command::SetTitleFieldVisible {
@@ -2622,6 +2689,12 @@ impl State {
                     commands.push(Command::SetTitlePosition {
                         input: id,
                         position: title.position,
+                    });
+                }
+                if let Some(source) = &title.source {
+                    commands.push(Command::SetTitleSource {
+                        input: id,
+                        source: Some(source.clone()),
                     });
                 }
                 for field in &title.hidden {

@@ -512,6 +512,16 @@ fn open_dialog(pick: Pick, ctx: egui::Context) -> Option<Picker> {
                         .add_filter("CSV", &["csv", "txt"])
                         .add_filter("Tous les fichiers", &["*"])
                         .pick_file(),
+                    TitleFile::DataFile(_) => rfd::FileDialog::new()
+                        .set_title("Source de données d'un titre")
+                        .add_filter(
+                            "Données",
+                            &[
+                                "csv", "tsv", "txt", "json", "xml", "rss", "xlsx", "xls", "ods",
+                            ],
+                        )
+                        .add_filter("Tous les fichiers", &["*"])
+                        .pick_file(),
                     TitleFile::PresetsExport(_) => rfd::FileDialog::new()
                         .set_title("Exporter les préréglages (CSV)")
                         .add_filter("CSV", &["csv"])

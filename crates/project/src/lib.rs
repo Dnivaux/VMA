@@ -74,6 +74,7 @@ pub fn to_json(
     if let Some(folder) = folder {
         for input in &mut project.inputs {
             input.relative = media_path(&input.spec).and_then(|p| paths::relative(p, folder));
+            input.data_relative = data_path(&input.title).and_then(|p| paths::relative(p, folder));
         }
         for stinger in &mut project.stingers {
             stinger.relative = stinger
@@ -132,6 +133,12 @@ pub fn from_json(
             {
                 *path = found;
             }
+            if let Some(found) = found(folder, input.data_relative.as_deref())
+                && let Some(source) = input.title.as_mut().and_then(|t| t.source.as_mut())
+                && let vma_engine::DataLocation::File(path) = &mut source.location
+            {
+                *path = found;
+            }
         }
         for stinger in &mut project.stingers {
             if let Some(found) = found(folder, stinger.relative.as_deref()) {
@@ -141,6 +148,7 @@ pub fn from_json(
     }
     for input in &mut project.inputs {
         input.relative = None;
+        input.data_relative = None;
     }
     for stinger in &mut project.stingers {
         stinger.relative = None;
@@ -169,6 +177,14 @@ fn media_path(spec: &InputSpec) -> Option<&Path> {
             template: vma_engine::TitleTemplate::File(path),
         } => Some(path),
         _ => None,
+    }
+}
+
+/// A title's data file, if it reads one.
+fn data_path(title: &Option<vma_engine::TitleState>) -> Option<&Path> {
+    match &title.as_ref()?.source.as_ref()?.location {
+        vma_engine::DataLocation::File(path) => Some(path),
+        vma_engine::DataLocation::Url(_) => None,
     }
 }
 

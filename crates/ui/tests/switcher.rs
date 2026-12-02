@@ -3630,3 +3630,105 @@ fn a_title_is_edited_in_its_settings() {
         }]
     );
 }
+
+/// H6 (UI): an address read as a title's source; then, with what was read, a field bound to
+/// a column and the next row asked.
+#[test]
+fn a_title_follows_a_data_source() {
+    use vma_engine::{DataLocation, DataStatus, Event, TitleSource};
+    use vma_titles::template::{FieldKind, FieldSpec};
+    let mut state = state();
+    state
+        .apply(&Command::AddInput {
+            spec: InputSpec::Title {
+                template: vma_engine::TitleTemplate::Builtin("bandeau".into()),
+            },
+            name: None,
+        })
+        .unwrap();
+    let title = state.inputs.last().unwrap().id;
+    let mut h = harness(state);
+    h.state_mut().titles.insert(
+        title,
+        std::sync::Arc::new(vma_engine::TitleLayout {
+            name: "Bandeau".into(),
+            fields: vec![FieldSpec {
+                name: "Nom".into(),
+                kind: FieldKind::Text,
+                default: String::new(),
+            }],
+            ..Default::default()
+        }),
+    );
+    h.run();
+    h.get_all_by_label("5 Bandeau").last().unwrap().click();
+    h.step();
+    h.get_all_by_label("5 Bandeau").last().unwrap().click();
+    h.run();
+    let url = "https://docs.google.com/spreadsheets/d/1AbC/edit#gid=0";
+    h.get_by_role_and_label(Role::TextInput, "ou l'adresse")
+        .focus();
+    h.run();
+    h.get_by_role_and_label(Role::TextInput, "ou l'adresse")
+        .type_text(url);
+    h.run();
+    h.get_by_label("Lire l'adresse").click();
+    h.run();
+    let source = TitleSource::new(DataLocation::Url(url.into()));
+    assert_eq!(
+        h.state().sent(),
+        [Command::SetTitleSource {
+            input: title,
+            source: Some(source.clone()),
+        }]
+    );
+    // What `vma-data` read comes back; the column « Joueur » for « Nom ».
+    for change in [
+        Ok(Command::SetTitleSource {
+            input: title,
+            source: Some(source.clone()),
+        }),
+        Err(Event::DataSource {
+            input: title,
+            status: DataStatus {
+                rows: 3,
+                columns: vec!["Numéro".into(), "Joueur".into()],
+                error: None,
+            },
+        }),
+    ] {
+        match change {
+            Ok(command) => {
+                h.state_mut().state.apply(&command).unwrap();
+            }
+            Err(event) => {
+                h.state_mut().state.apply_event(&event);
+            }
+        }
+    }
+    h.run();
+    assert!(h.query_by_label("3 ligne(s), 2 colonne(s)").is_some());
+    // The field's own « Nom » comes first; its column's list is the last.
+    h.get_all_by_label("Nom").last().unwrap().click();
+    h.run();
+    h.get_by_label("Joueur").click();
+    h.run();
+    let mut bound = source.clone();
+    bound.bindings.insert("Nom".into(), "Joueur".into());
+    assert_eq!(
+        h.state().sent(),
+        [Command::SetTitleSource {
+            input: title,
+            source: Some(bound),
+        }]
+    );
+    h.get_by_label("Ligne suivante").click();
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [Command::StepDataRow {
+            input: title,
+            forward: true
+        }]
+    );
+}

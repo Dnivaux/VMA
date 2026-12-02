@@ -421,6 +421,21 @@ pub enum Command {
         #[serde(default)]
         selected: Option<usize>,
     },
+    /// The data source a title's fields follow (`None`: none); kept in the project.
+    SetTitleSource {
+        input: InputId,
+        source: Option<crate::title::TitleSource>,
+    },
+    /// The row of a title's data source shown (from 0).
+    SelectDataRow {
+        input: InputId,
+        row: usize,
+    },
+    /// The next row of a title's data source (or the previous); round when it loops.
+    StepDataRow {
+        input: InputId,
+        forward: bool,
+    },
     /// Shows or hides the elements that show a field of a title.
     SetTitleFieldVisible {
         input: InputId,
@@ -1137,6 +1152,8 @@ pub enum Source {
     Script,
     /// An automate connected to the native API (ADR 0020).
     Automate(crate::automation::AutomateId),
+    /// `vma-data`: the values of a data source, its automatic advance (Phase 8A step 8).
+    Data,
 }
 
 impl Source {

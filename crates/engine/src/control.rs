@@ -274,6 +274,11 @@ pub enum IoEvent {
     },
     /// The sound of a sound-only input flows.
     AudioLive { input: InputId },
+    /// `vma-data` read the source of a title (or could not).
+    DataSource {
+        input: InputId,
+        status: crate::title::DataStatus,
+    },
     /// Stinger `slot` holds `file`, preloaded: `frames` pictures at `rate`.
     StingerReady {
         slot: StingerSlot,
@@ -859,6 +864,12 @@ impl Controller {
             IoEvent::AudioLive { input } => {
                 tracing::info!(%input, "sound input live");
                 self.event(Event::AudioLive { input });
+            }
+            IoEvent::DataSource { input, status } => {
+                if let Some(error) = &status.error {
+                    tracing::warn!(%input, %error, "data source not read");
+                }
+                self.event(Event::DataSource { input, status });
             }
             IoEvent::OutputRunning {
                 output,

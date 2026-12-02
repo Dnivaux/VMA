@@ -320,3 +320,52 @@ fn a_guest_link_is_kept_with_the_keys_not_in_the_project() {
     let elsewhere = Secrets::load(&dir.join("other-machine/secrets.json"));
     assert_eq!(link(&open(&path, &elsewhere).unwrap()), Secret::Redacted);
 }
+
+/// H6: a title's data file is found like the media when the show's folder moves; its
+/// binding, row and advance are kept.
+#[test]
+fn a_title_data_file_moves_with_the_show() {
+    use vma_engine::{DataLocation, TitleSource, TitleTemplate};
+    let dir = folder("data");
+    let before = dir.join("avant");
+    touch(&before.join("données/joueurs.csv"));
+    let mut state = State::new(HD50);
+    state
+        .apply(&Command::AddInput {
+            spec: InputSpec::Title {
+                template: TitleTemplate::Builtin("bandeau".into()),
+            },
+            name: None,
+        })
+        .unwrap();
+    let id = state.inputs[0].id;
+    let mut source = TitleSource::new(DataLocation::File(before.join("données/joueurs.csv")));
+    source.bindings.insert("Nom".into(), "Joueur".into());
+    source.row = 2;
+    source.auto_secs = 8;
+    state
+        .apply(&Command::SetTitleSource {
+            input: id,
+            source: Some(source.clone()),
+        })
+        .unwrap();
+    let mut secrets = Secrets::default();
+    save(&before.join("show.vma"), &state.project(), &mut secrets).unwrap();
+    let after = dir.join("après");
+    std::fs::rename(&before, &after).unwrap();
+    let opened = open(&after.join("show.vma"), &secrets).unwrap();
+    let got = opened.inputs[0]
+        .title
+        .as_ref()
+        .unwrap()
+        .source
+        .clone()
+        .unwrap();
+    assert_eq!(
+        got,
+        TitleSource {
+            location: DataLocation::File(after.join("données/joueurs.csv")),
+            ..source
+        }
+    );
+}

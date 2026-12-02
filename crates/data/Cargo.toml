@@ -1,0 +1,22 @@
+[package]
+name = "vma-data"
+description = "Data sources of the titles (Phase 8A step 8, ADR 0021 § 6): CSV, JSON, text, spreadsheets, XML / RSS, from files or http(s); no GPU."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vma-core.workspace = true
+vma-engine.workspace = true
+csv.workspace = true
+calamine.workspace = true
+quick-xml.workspace = true
+ureq.workspace = true
+rustls.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
