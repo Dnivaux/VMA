@@ -26,8 +26,8 @@ use vma_compositor::{TitleLayer, TitleRenderer};
 use vma_core::Resolution;
 use vma_titles::template::MAX_GROUPS;
 use vma_titles::{
-    AnimationPlan, Atlas, Atlases, DigitSet, Fonts, ImageAtlas, NoData, Phase, Template, Ticker,
-    Values, group_states,
+    AnimationPlan, Atlas, Atlases, DigitSet, Fonts, ImageAtlas, Phase, Template, Ticker, Values,
+    group_states,
 };
 
 use crate::title::{
@@ -56,18 +56,34 @@ pub struct Prepared {
     /// What could not be drawn (the template unreadable, a colour, an image): logged and
     /// shown in the title's settings.
     pub problems: Vec<String>,
+    /// The show's data the template names (`home.score`…): `vma-control` hands their values
+    /// with the next layout (Phase 8B).
+    pub data: Vec<String>,
+    /// It shows the show's clocks (the match clock, the suspensions).
+    pub match_clocks: bool,
 }
 
 /// A title's clocks and animation, as `vma-control` publishes them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TitleTiming {
+    /// The title's 32, then the show's 16 (Phase 8B).
     pub clocks: [ClockState; TITLE_CLOCKS],
     pub animation: Option<TitleAnimation>,
     pub ticker_since_ns: Option<u64>,
 }
 
+impl Default for TitleTiming {
+    fn default() -> Self {
+        Self {
+            clocks: [ClockState::default(); TITLE_CLOCKS],
+            animation: None,
+            ticker_since_ns: None,
+        }
+    }
+}
+
 impl TitleTiming {
-    fn of(state: &TitleState) -> Self {
+    fn of(state: &TitleState, sport: &crate::sport::SportState, match_clocks: bool) -> Self {
         let mut timing = Self {
             animation: state.animation,
             ticker_since_ns: state.ticker_since_ns,
@@ -76,6 +92,17 @@ impl TitleTiming {
         for (n, c) in &state.clocks {
             if let Some(slot) = timing.clocks.get_mut(usize::from(*n)) {
                 *slot = *c;
+            }
+        }
+        if match_clocks {
+            let from = usize::from(vma_titles::template::MATCH_CLOCK_SLOT);
+            for (slot, c) in timing
+                .clocks
+                .iter_mut()
+                .skip(from)
+                .zip(sport.clocks(state.subject.as_ref()))
+            {
+                *slot = c;
             }
         }
         timing
@@ -154,6 +181,16 @@ pub(crate) struct LayoutJob {
     fields: BTreeMap<String, String>,
     position: TitlePosition,
     hidden: Vec<String>,
+    data: BTreeMap<String, String>,
+}
+
+/// The show's data handed with a layout.
+struct ShowData<'a>(&'a BTreeMap<String, String>);
+
+impl vma_titles::Data for ShowData<'_> {
+    fn get(&self, name: &str) -> Option<String> {
+        self.0.get(name).cloned()
+    }
 }
 
 /// What each title's last layout prepared, by input: the UI reads its fields and problems.
@@ -290,13 +327,15 @@ impl LayoutWorker {
         let (w, h) = (self.resolution.width(), self.resolution.height());
         let p = job.position;
         let hidden: Vec<&str> = job.hidden.iter().map(String::as_str).collect();
+        let data = ShowData(&job.data);
         let placed = template
             .without(&hidden)
+            .shown(&|v| values.fill(&template, v, &data))
             .placed([p.x as f32, p.y as f32], f32::from(p.scale_pct) / 100.0);
         let built = vma_titles::build(
             &placed,
             &values,
-            &NoData,
+            &data,
             &self.fonts,
             Atlases {
                 glyphs: &mut self.glyphs,
@@ -332,6 +371,8 @@ impl LayoutWorker {
             scale: [w as f32 / template.canvas[0], h as f32 / template.canvas[1]],
             tickers: built.tickers,
             problems: built.problems,
+            data: template.data_names(),
+            match_clocks: template.shows_match_clocks(),
         }));
         true
     }
@@ -393,6 +434,7 @@ fn clocks_of(template: &Template) -> Vec<u8> {
     let mut clocks = Vec::new();
     for e in &template.elements {
         if let vma_titles::template::Element::Clock(c) = e
+            && c.of.is_title()
             && !clocks.contains(&c.clock)
         {
             clocks.push(c.clock);
@@ -431,6 +473,10 @@ struct TitleEntry {
     laid_out: Option<Wanted>,
     /// The layout last reported to the state.
     reported: Option<Arc<Prepared>>,
+    /// The data names of the layout its last data were taken for.
+    data_names: Vec<String>,
+    /// Whether the show's clocks were published with its timing.
+    match_clocks: bool,
 }
 
 /// What a title is laid out from.
@@ -439,6 +485,7 @@ type Wanted = (
     BTreeMap<String, String>,
     TitlePosition,
     Vec<String>,
+    BTreeMap<String, String>,
 );
 
 impl TitleSync {
@@ -478,6 +525,8 @@ impl TitleSync {
                         timing: TitleTiming::default(),
                         laid_out: None,
                         reported: None,
+                        data_names: Vec::new(),
+                        match_clocks: false,
                     });
                     self.entries.len() - 1
                 }
@@ -485,16 +534,30 @@ impl TitleSync {
             let Some(entry) = self.entries.get_mut(entry) else {
                 continue;
             };
-            let timing = TitleTiming::of(title);
+            let prepared = entry.slot.prepared.load_full();
+            let timing = TitleTiming::of(title, &state.sport, prepared.match_clocks);
             if timing != entry.timing {
                 entry.slot.timing.store(Arc::new(timing));
                 entry.timing = timing;
             }
+            let data = prepared
+                .data
+                .iter()
+                .filter_map(|n| {
+                    state
+                        .sport
+                        .datum(title.subject.as_ref(), n)
+                        .map(|v| (n.clone(), v))
+                })
+                .collect();
+            entry.data_names.clone_from(&prepared.data);
+            entry.match_clocks = prepared.match_clocks;
             let wanted: Wanted = (
                 template.clone(),
                 title.fields.clone(),
                 title.position,
                 title.hidden.iter().cloned().collect(),
+                data,
             );
             if entry.laid_out.as_ref() != Some(&wanted) {
                 let job = LayoutJob {
@@ -503,6 +566,7 @@ impl TitleSync {
                     fields: wanted.1.clone(),
                     position: wanted.2,
                     hidden: wanted.3.clone(),
+                    data: wanted.4.clone(),
                 };
                 match factory.jobs.try_send(job) {
                     Ok(()) => entry.laid_out = Some(wanted),
@@ -552,6 +616,15 @@ impl TitleSync {
             e.reported = Some(prepared);
         }
         out
+    }
+
+    /// Whether a layout names other data, or shows the show's clocks, than when its title was
+    /// last followed: [`Self::sync`] again hands their values.
+    pub(crate) fn stale(&self) -> bool {
+        self.entries.iter().any(|e| {
+            let p = e.slot.prepared.load();
+            p.data != e.data_names || p.match_clocks != e.match_clocks
+        })
     }
 
     /// The UI's view of each title's layout.

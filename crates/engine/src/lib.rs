@@ -31,6 +31,7 @@ mod sequence;
 mod sequencer;
 mod shortcuts;
 mod sources;
+mod sport;
 mod state;
 mod stats;
 mod timeline;
@@ -93,6 +94,11 @@ pub use sequence::{
 };
 pub use sequencer::{Composition, OnAir, OverlayShown, RenderFeedback, Sequencer, StingerShown};
 pub use shortcuts::{MAX_SHORTCUT_TEXT, MAX_SHORTCUTS, Shortcut, ShortcutInput, default_shortcuts};
+pub use sport::{
+    LISTED_PLAYERS, MAX_PLAYERS, MAX_SCORE, MAX_SUSPENSIONS, MatchAction, MatchInfo, MatchRules,
+    MatchState, Player, Sport, SportError, SportState, Suspension, Team, TeamScore, TeamSide,
+    Timeout, TitleSubject,
+};
 pub use state::{
     AudioState, BusState, Ending, Event, FadeToBlack, Format, HtmlAction, InputAudio, InputState,
     InputStatus, IoRequest, MAX_INPUTS, MAX_NAME_CHARS, Monitor, OutputState, OutputStatus,

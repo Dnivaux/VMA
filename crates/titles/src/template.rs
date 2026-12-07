@@ -27,7 +27,7 @@ pub const MAX_CLOCKS: u8 = 32;
 pub const MAX_TICKERS: usize = 4;
 
 /// The prefixes of the show's data a value may name: `{home.name}`, `{match.period}`…
-pub const DATA_PREFIXES: [&str; 6] = ["home", "away", "match", "team", "player", "data"];
+pub const DATA_PREFIXES: [&str; 7] = ["home", "away", "match", "team", "player", "player2", "data"];
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum TemplateError {
@@ -96,6 +96,35 @@ pub enum Element {
 }
 
 impl Element {
+    /// Its condition (`if`): empty, always drawn.
+    pub fn when(&self) -> &str {
+        match self {
+            Element::Rect(r) => &r.when,
+            Element::Text(t) => &t.when,
+            Element::Image(i) => &i.when,
+            Element::Clock(c) => &c.when,
+            Element::Ticker(t) => &t.when,
+        }
+    }
+
+    /// Every value it fills in (colours, texts, fonts, files, its condition).
+    pub fn values(&self) -> Vec<&str> {
+        let mut out = match self {
+            Element::Rect(r) => {
+                let mut v = vec![r.fill.as_str()];
+                v.extend(r.fill2.as_deref());
+                v.extend(r.outline.as_deref());
+                v
+            }
+            Element::Text(t) => vec![t.value.as_str(), &t.colour, &t.font],
+            Element::Image(i) => vec![i.value.as_str()],
+            Element::Clock(c) => vec![c.colour.as_str(), &c.font],
+            Element::Ticker(t) => vec![t.value.as_str(), &t.colour, &t.font, &t.separator],
+        };
+        out.push(self.when());
+        out
+    }
+
     /// Its box, in canvas pixels.
     pub fn area(&self) -> [f32; 4] {
         match self {
@@ -145,6 +174,9 @@ pub struct RectElement {
     pub outline_width: f32,
     #[serde(default)]
     pub group: String,
+    /// Drawn only when this value is not empty once filled in (`"{home.suspension1.number}"`).
+    #[serde(default, rename = "if", skip_serializing_if = "String::is_empty")]
+    pub when: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -199,6 +231,9 @@ pub struct TextElement {
     pub uppercase: bool,
     #[serde(default)]
     pub group: String,
+    /// Drawn only when this value is not empty once filled in (`"{home.suspension1.number}"`).
+    #[serde(default, rename = "if", skip_serializing_if = "String::is_empty")]
+    pub when: String,
 }
 
 fn white() -> String {
@@ -231,6 +266,9 @@ pub struct ImageElement {
     pub fit: ImageFit,
     #[serde(default)]
     pub group: String,
+    /// Drawn only when this value is not empty once filled in (`"{home.suspension1.number}"`).
+    #[serde(default, rename = "if", skip_serializing_if = "String::is_empty")]
+    pub when: String,
 }
 
 /// How a clock is written.
@@ -256,9 +294,12 @@ pub enum ClockFormat {
 pub struct ClockElement {
     #[serde(rename = "box")]
     pub area: [f32; 4],
-    /// Which clock of the title (0 to 31).
+    /// Which clock of the title (0 to 31); of a team's suspensions, which one (0 to 5).
     #[serde(default)]
     pub clock: u8,
+    /// Whose clock: the title's (by default), or the show's (Phase 8B).
+    #[serde(default, skip_serializing_if = "ClockOf::is_title")]
+    pub of: ClockOf,
     #[serde(default)]
     pub format: ClockFormat,
     #[serde(default)]
@@ -270,6 +311,57 @@ pub struct ClockElement {
     pub align: HAlign,
     #[serde(default)]
     pub group: String,
+    /// Drawn only when this value is not empty once filled in (`"{home.suspension1.number}"`).
+    #[serde(default, rename = "if", skip_serializing_if = "String::is_empty")]
+    pub when: String,
+}
+
+/// Whose clock a clock element shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClockOf {
+    /// One of the title's own clocks (`clock`: 0 to 31).
+    #[default]
+    Title,
+    /// The match clock.
+    Match,
+    /// The time-out under way.
+    Timeout,
+    /// A suspension of the home team (`clock`: 0 for the first to end, up to 5).
+    HomeSuspension,
+    AwaySuspension,
+    /// The suspension of the title's player.
+    PlayerSuspension,
+}
+
+impl ClockOf {
+    pub fn is_title(&self) -> bool {
+        *self == ClockOf::Title
+    }
+}
+
+/// The clock slot of the show's clocks (after the title's 32).
+pub const MATCH_CLOCK_SLOT: u8 = 32;
+pub const TIMEOUT_CLOCK_SLOT: u8 = 33;
+pub const HOME_SUSPENSION_SLOTS: u8 = 34;
+pub const AWAY_SUSPENSION_SLOTS: u8 = 40;
+pub const PLAYER_SUSPENSION_SLOT: u8 = 46;
+/// Suspensions of a team a template may show.
+pub const SHOWN_SUSPENSIONS: u8 = 6;
+
+impl ClockElement {
+    /// Where its value is in the title's clocks (0 to 47).
+    pub fn slot(&self) -> u8 {
+        let k = self.clock.min(SHOWN_SUSPENSIONS - 1);
+        match self.of {
+            ClockOf::Title => self.clock.min(MAX_CLOCKS - 1),
+            ClockOf::Match => MATCH_CLOCK_SLOT,
+            ClockOf::Timeout => TIMEOUT_CLOCK_SLOT,
+            ClockOf::HomeSuspension => HOME_SUSPENSION_SLOTS + k,
+            ClockOf::AwaySuspension => AWAY_SUSPENSION_SLOTS + k,
+            ClockOf::PlayerSuspension => PLAYER_SUSPENSION_SLOT,
+        }
+    }
 }
 
 /// A text scrolling from right to left in its box, over and over (a news ticker): laid out
@@ -299,6 +391,9 @@ pub struct TickerElement {
     pub uppercase: bool,
     #[serde(default)]
     pub group: String,
+    /// Drawn only when this value is not empty once filled in (`"{home.suspension1.number}"`).
+    #[serde(default, rename = "if", skip_serializing_if = "String::is_empty")]
+    pub when: String,
 }
 
 fn ticker_speed() -> f32 {
@@ -426,6 +521,11 @@ impl Template {
                     if c.clock >= MAX_CLOCKS {
                         return invalid(format!("{what}: clock {} (0 to 31)", c.clock));
                     }
+                    if matches!(c.of, ClockOf::HomeSuspension | ClockOf::AwaySuspension)
+                        && c.clock >= SHOWN_SUSPENSIONS
+                    {
+                        return invalid(format!("{what}: suspension {} (0 to 5)", c.clock));
+                    }
                     if !(c.size > 0.0 && c.size <= 1000.0) {
                         return invalid(format!("{what}: size {}", c.size));
                     }
@@ -456,6 +556,7 @@ impl Template {
                     (t.area, &t.group)
                 }
             };
+            self.check_value(e.when(), &what, true)?;
             if area.iter().any(|v| !v.is_finite()) || area[2] < 0.0 || area[3] < 0.0 {
                 return invalid(format!("{what}: box {area:?}"));
             }
@@ -591,6 +692,43 @@ impl Template {
             Element::Rect(_) | Element::Clock(_) => true,
         });
         out
+    }
+
+    /// The template without the elements whose condition (`if`) is empty once filled in by
+    /// `fill`.
+    pub fn shown(&self, fill: &dyn Fn(&str) -> String) -> Template {
+        let mut out = self.clone();
+        out.elements
+            .retain(|e| e.when().is_empty() || !fill(e.when()).trim().is_empty());
+        out
+    }
+
+    /// The show's data its values name (`home.score`…), each once, in order.
+    pub fn data_names(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let values = self
+            .fields
+            .iter()
+            .map(|f| f.default.as_str())
+            .chain(self.elements.iter().flat_map(Element::values));
+        for value in values {
+            for name in placeholders(value) {
+                let data = name.split_once('.').is_some_and(|(prefix, rest)| {
+                    DATA_PREFIXES.contains(&prefix) && !rest.is_empty()
+                });
+                if data && !out.iter().any(|n| n == name) {
+                    out.push(name.to_owned());
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether it shows one of the show's clocks.
+    pub fn shows_match_clocks(&self) -> bool {
+        self.elements
+            .iter()
+            .any(|e| matches!(e, Element::Clock(c) if !c.of.is_title()))
     }
 
     /// The groups' names, the unnamed group first: an element's group is its place here.

@@ -212,6 +212,9 @@ fn stamp_mark(command: &mut Command, clock: &vma_clock::StreamClock) {
         }
         | Command::TitleAnimate {
             at_ns: at @ None, ..
+        }
+        | Command::Match {
+            at_ns: at @ None, ..
         } => *at = Some(clock.now()),
         _ => {}
     }
@@ -779,6 +782,18 @@ impl Controller {
         }
     }
 
+    /// Ends the suspensions and time-outs over, stops a period's clock at its end (Phase 8B).
+    pub(crate) fn poll_match(&mut self) {
+        let now = self.stream_clock.now();
+        self.poll_match_at(now);
+    }
+
+    fn poll_match_at(&mut self, now: u64) {
+        if self.state.sport.expires_by(now) {
+            self.event(Event::MatchExpired { at_ns: now });
+        }
+    }
+
     /// Ends the operator's hold once its time has come (ADR 0020 § 4).
     pub(crate) fn poll_automation(&mut self) {
         if let Some(until) = self.state.automation.held_until_ms
@@ -989,6 +1004,9 @@ impl Controller {
     /// Retries render source updates a full channel could not take.
     pub(crate) fn flush_sources(&mut self) {
         self.sources.flush();
+        if self.sources.titles.stale() {
+            self.sources.sync(&self.state);
+        }
         for (input, template) in self.sources.titles.new_templates() {
             self.event(Event::TitleTemplate { input, template });
         }
@@ -1150,6 +1168,7 @@ pub(crate) fn spawn(
                 controller.poll_feedback();
                 controller.poll_automation();
                 controller.poll_title_exits();
+                controller.poll_match();
             }
             tracing::info!("control thread stopped");
         })
@@ -1924,6 +1943,108 @@ mod tests {
         });
         text.push_str(&rig.journal_text());
         assert_eq!(replay(fresh, &text).unwrap(), *rig.reader.load());
+    }
+
+    /// 8B.1 (H4, H9 in the state): match gestures are dated when they arrive, suspensions end
+    /// by themselves (an event at their end), the journal replays it all, the project keeps
+    /// the teams and the score.
+    #[test]
+    fn the_match_is_dated_expires_replays_and_is_kept() {
+        use crate::sport::{MatchAction, Player, Team, TeamSide, TitleSubject};
+        use crate::title::{ClockAction, TitleTemplate};
+        const S: u64 = 1_000_000_000;
+        let mut rig = Rig::new(FrameRate::FPS_59_94);
+        let epoch = Instant::now();
+        rig.controller
+            .set_stream_clock(vma_clock::StreamClock::new(epoch, 0));
+        let mut home = Team::of(TeamSide::Home);
+        home.name = "Besançon".into();
+        home.players.push(Player {
+            number: 7,
+            first: "Élodie".into(),
+            last: "Faure".into(),
+            ..Player::default()
+        });
+        rig.send(Command::SetTeam {
+            side: TeamSide::Home,
+            team: home,
+        });
+        rig.send(Command::AddInput {
+            spec: InputSpec::Title {
+                template: TitleTemplate::Builtin("bandeau".into()),
+            },
+            name: None,
+        });
+        let title = rig.controller.state().inputs[0].id;
+        rig.send(Command::SetTitleSubject {
+            input: title,
+            subject: Some(TitleSubject {
+                team: TeamSide::Home,
+                player: Some(7),
+                player2: None,
+            }),
+        });
+        let gesture = |action| Command::Match {
+            action,
+            at_ns: None,
+        };
+        rig.send(gesture(MatchAction::Clock(ClockAction::Start)));
+        rig.send(gesture(MatchAction::Score {
+            side: TeamSide::Home,
+            delta: 1,
+            scorer: Some(7),
+        }));
+        rig.send(gesture(MatchAction::Suspension {
+            side: TeamSide::Home,
+            number: 7,
+        }));
+        let state = rig.controller.state().clone();
+        let started = state.sport.game.clock.running_since_ns.unwrap();
+        let suspended = state.sport.game.suspensions[0]
+            .clock
+            .running_since_ns
+            .unwrap();
+        assert!(suspended >= started, "dated on arrival");
+        // 10 minutes of play at 59.94 p: the clock at frame n is n / rate, to the tenth.
+        let rate = FrameRate::FPS_59_94;
+        let frames = 10 * 60 * 60_000 / 1001;
+        let at = started + u64::try_from(rate.frame_offset_nanos(frames)).unwrap();
+        let shown = state.sport.game.clock.value_ms(at);
+        let expected = frames * 1001 / 60;
+        assert!(shown.abs_diff(expected as u32) < 100, "{shown} {expected}");
+        // The suspension ends by itself, two minutes of play later.
+        rig.controller.poll_match_at(suspended + 119 * S);
+        assert_eq!(rig.controller.state().sport.game.suspensions.len(), 1);
+        rig.controller.poll_match_at(suspended + 120 * S);
+        assert!(rig.controller.state().sport.game.suspensions.is_empty());
+        let text = rig.journal_text();
+        assert!(text.contains("MatchExpired"), "{text}");
+        let fresh = State::new(Format {
+            rate,
+            resolution: Resolution::HD_1080,
+        });
+        let replayed = replay(fresh, &text).unwrap();
+        assert_eq!(replayed, *rig.reader.load());
+        // The project keeps the teams, the score and whom the title is about.
+        let project = rig.controller.state().project();
+        let mut other = State::new(rig.controller.state().format);
+        other.apply(&project.load()).unwrap();
+        assert_eq!(other.sport.team(TeamSide::Home).name, "Besançon");
+        assert_eq!(other.sport.game.score(TeamSide::Home).score, 1);
+        assert!(
+            !other.sport.game.clock.running(),
+            "a project keeps no running clock"
+        );
+        assert_eq!(
+            other.inputs[0]
+                .title
+                .as_ref()
+                .unwrap()
+                .subject
+                .unwrap()
+                .player,
+            Some(7)
+        );
     }
 
     /// 8A.4 (H7 in part): a title's values and clocks are kept by the project, the clocks

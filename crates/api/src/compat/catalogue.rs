@@ -33,16 +33,18 @@ pub enum Category {
     Replay,
     Ptz,
     Titles,
+    Match,
 }
 
 impl Category {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Transitions,
         Self::Overlays,
         Self::Outputs,
         Self::Sound,
         Self::Playback,
         Self::Titles,
+        Self::Match,
         Self::Replay,
         Self::Ptz,
     ];
@@ -57,6 +59,7 @@ impl Category {
             Self::Replay => "Replay",
             Self::Ptz => "Caméras PTZ",
             Self::Titles => "Titres",
+            Self::Match => "Match (propres à VMA)",
         }
     }
 }
@@ -927,10 +930,109 @@ fn table() -> Vec<FunctionInfo> {
         );
     }
     t.extend(titles());
+    t.extend(match_functions());
     t
 }
 
 /// The title functions (Phase 8A step 7): all read a field or a clock (`SelectedName`).
+/// VMA's own match functions (Phase 8B): `SelectedName` is the team (« Champ » in the
+/// editor: `Home` or `Away`).
+fn match_functions() -> Vec<FunctionInfo> {
+    use Arg::{No, Optional, Required};
+    let f = |name: &str,
+             label: &str,
+             value: Arg,
+             value_hint: &'static str,
+             example: &'static str,
+             selected: bool| FunctionInfo {
+        name: name.to_owned(),
+        category: Category::Match,
+        label: label.to_owned(),
+        input: No,
+        value,
+        value_hint,
+        example,
+        duration: false,
+        selected,
+    };
+    vec![
+        f(
+            "ScoreAdjust",
+            "Score : ajouter (Home ou Away)",
+            Optional,
+            "ajout : 1 (rien), -1, 2…",
+            "1",
+            true,
+        ),
+        f(
+            "ScoreSet",
+            "Score : donner la valeur",
+            Required,
+            "le score",
+            "0",
+            true,
+        ),
+        f(
+            "MatchClockStart",
+            "Chrono du match : départ",
+            No,
+            "",
+            "",
+            false,
+        ),
+        f(
+            "MatchClockStop",
+            "Chrono du match : arrêt",
+            No,
+            "",
+            "",
+            false,
+        ),
+        f(
+            "MatchClockStartStop",
+            "Chrono du match : départ ou arrêt",
+            No,
+            "",
+            "",
+            false,
+        ),
+        f(
+            "MatchClockAdjust",
+            "Chrono du match : corriger",
+            Required,
+            "secondes (négatif : moins)",
+            "1",
+            false,
+        ),
+        f("MatchPeriodNext", "Période suivante", No, "", "", false),
+        f(
+            "MatchPeriodPrevious",
+            "Période précédente",
+            No,
+            "",
+            "",
+            false,
+        ),
+        f(
+            "MatchTimeout",
+            "Temps mort (Home ou Away)",
+            No,
+            "",
+            "",
+            true,
+        ),
+        f("MatchTimeoutEnd", "Fin du temps mort", No, "", "", false),
+        f(
+            "MatchSuspension",
+            "Exclusion (Home ou Away)",
+            Required,
+            "numéro du joueur",
+            "7",
+            true,
+        ),
+    ]
+}
+
 fn titles() -> Vec<FunctionInfo> {
     use Arg::{No, Optional, Required};
     let f =

@@ -19,8 +19,8 @@ struct Frame {
     // width, height of the layer
     layer_size: vec4<f32>,
     groups: array<Group, 16>,
-    // 32 clocks, milliseconds
-    clocks: array<vec4<u32>, 8>,
+    // 48 clocks, milliseconds: 32 of the title, 16 of the show (Phase 8B)
+    clocks: array<vec4<u32>, 12>,
     // 4 sets × 12 glyphs (0–9, ':', '.'): atlas x, y, w, h
     digit_uv: array<vec4<f32>, 48>,
     // left, top bearing (pixels), advance, unused
@@ -105,7 +105,7 @@ fn vs_main(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> 
     var uv = inst.uv;
     if inst.ids.x == 3u {
         // rect: the cell's left, the baseline, the cell's width.
-        let d = clock_digit(min(inst.ids.z, 31u), inst.ids.w & 0xFFu);
+        let d = clock_digit(min(inst.ids.z, 47u), inst.ids.w & 0xFFu);
         if d < 0 {
             rect = vec4<f32>(0.0);
         } else {

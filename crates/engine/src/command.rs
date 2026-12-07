@@ -464,6 +464,31 @@ pub enum Command {
         #[serde(default)]
         at_ns: Option<u64>,
     },
+    /// A team's names, colours, logo, coach and roster (Phase 8B).
+    SetTeam {
+        side: crate::sport::TeamSide,
+        team: crate::sport::Team,
+    },
+    /// How matches are played (sport, periods, suspensions, time-outs).
+    SetMatchRules {
+        rules: crate::sport::MatchRules,
+    },
+    /// What the presentation of the match says (competition, venue, date, officials).
+    SetMatchInfo {
+        info: crate::sport::MatchInfo,
+    },
+    /// A gesture on the match (score, clock, period, time-out, suspension). `at_ns` is the
+    /// instant `vma-control` receives it (as a replay mark): the journal replays it.
+    Match {
+        action: crate::sport::MatchAction,
+        #[serde(default)]
+        at_ns: Option<u64>,
+    },
+    /// Whom a title is about: a team, a player of it (`None`: no one).
+    SetTitleSubject {
+        input: InputId,
+        subject: Option<crate::sport::TitleSubject>,
+    },
     /// The project's own keyboard shortcuts (`raccourcis.md`), all at once, in their order.
     /// Operator only.
     SetShortcuts {

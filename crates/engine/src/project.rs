@@ -52,6 +52,10 @@ pub struct ProjectSnapshot {
     /// The project's own keyboard shortcuts (`raccourcis.md`); inputs by their keys.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shortcuts: Vec<crate::shortcuts::Shortcut>,
+    /// Phase 8B: teams, rules, presentation, and the match as it stands (its clocks stopped,
+    /// without time-out or suspension): a VMA started again after a fall finds the score.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sport: Option<crate::sport::SportState>,
 }
 
 fn default_hold_secs() -> u32 {
@@ -192,6 +196,7 @@ impl State {
                         hidden: t.hidden.clone(),
                         template: crate::title::TemplateInfo::default(),
                         source: t.source.clone(),
+                        subject: t.subject,
                         data: None,
                     }),
                 })
@@ -223,6 +228,8 @@ impl State {
             multiview: self.multiview.clone(),
             automation_hold_secs: self.automation.hold_secs,
             shortcuts: self.shortcuts.clone(),
+            sport: (self.sport != crate::sport::SportState::default())
+                .then(|| self.sport.for_project()),
             replay: {
                 let replay = &self.replay;
                 let positions = |ids: &[vma_core::InputId]| {

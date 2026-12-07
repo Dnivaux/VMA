@@ -65,6 +65,9 @@ pub struct TitleState {
     /// The data source its fields follow (Phase 8A step 8), kept in the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<TitleSource>,
+    /// Whom it is about: a team, a player (Phase 8B), kept in the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<crate::sport::TitleSubject>,
     /// What `vma-data` last read of it (an event): rows, columns, or why it could not. Not in
     /// the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -299,6 +302,9 @@ pub struct ClockState {
     /// When it started (stream clock, ns); `None`: stopped.
     #[serde(default)]
     pub running_since_ns: Option<u64>,
+    /// Counting up, it stays at this value (a period's end, Phase 8B).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_ms: Option<u32>,
 }
 
 impl ClockState {
@@ -309,7 +315,10 @@ impl ClockState {
         };
         let elapsed = u32::try_from(at_ns.saturating_sub(since) / 1_000_000).unwrap_or(u32::MAX);
         if self.up {
-            self.base_ms.saturating_add(elapsed).min(MAX_CLOCK_MS)
+            self.base_ms
+                .saturating_add(elapsed)
+                .min(self.limit_ms.unwrap_or(MAX_CLOCK_MS))
+                .min(MAX_CLOCK_MS)
         } else {
             self.base_ms.saturating_sub(elapsed)
         }

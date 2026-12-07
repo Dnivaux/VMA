@@ -463,6 +463,8 @@ pub enum Rejection {
     NoSuchClock(u8),
     #[error("{0}")]
     Clock(#[from] crate::title::ClockError),
+    #[error("{0}")]
+    Sport(#[from] crate::sport::SportError),
     #[error(
         "invalid keyboard shortcuts (at most {} well-formed ones)",
         crate::shortcuts::MAX_SHORTCUTS
@@ -679,6 +681,9 @@ pub enum Event {
         input: InputId,
         template: crate::title::TemplateInfo,
     },
+    /// Suspensions and a time-out over, a period's clock at its end, at `at_ns` (stream
+    /// clock): `vma-control` saw it (Phase 8B).
+    MatchExpired { at_ns: u64 },
     /// A report of the client of PTZ camera `input`.
     Ptz {
         input: InputId,
@@ -896,6 +901,9 @@ pub struct State {
     /// in their order: several on a key run in this order (`raccourcis.md`).
     #[serde(default)]
     pub shortcuts: Vec<crate::shortcuts::Shortcut>,
+    /// Teams and match (Phase 8B).
+    #[serde(default)]
+    pub sport: crate::sport::SportState,
     next_input: u32,
     next_transition: u64,
     next_output: u32,
@@ -974,6 +982,7 @@ impl State {
             ptz_held: None,
             automation: crate::automation::AutomationState::default(),
             shortcuts: Vec::new(),
+            sport: crate::sport::SportState::default(),
             next_input: 1,
             next_transition: 1,
             next_output: Self::DEFAULT_RECORDING.0 + 1,
@@ -1222,6 +1231,7 @@ impl State {
                     t.data = Some(status.clone());
                     changed
                 }),
+            Event::MatchExpired { at_ns } => self.sport.expire(*at_ns),
             Event::TitleTemplate { input, template } => self
                 .input_mut(*input)
                 .ok()
@@ -1644,6 +1654,18 @@ impl State {
                 state.apply(*action, *at_ns)?;
                 title.clocks.insert(*clock, state);
                 Ok(Change::from(state != before))
+            }
+            Command::SetTeam { side, team } => Ok(Change::from(self.sport.set_team(*side, team)?)),
+            Command::SetMatchRules { rules } => Ok(Change::from(self.sport.set_rules(*rules)?)),
+            Command::SetMatchInfo { info } => Ok(Change::from(self.sport.set_info(info)?)),
+            Command::Match { action, at_ns } => {
+                Ok(Change::from(self.sport.apply(*action, *at_ns)?))
+            }
+            Command::SetTitleSubject { input, subject } => {
+                let title = self.title_mut(*input)?;
+                let changed = title.subject != *subject;
+                title.subject = *subject;
+                Ok(Change::from(changed))
             }
             Command::TitleAnimate {
                 input,
@@ -2691,6 +2713,12 @@ impl State {
                         position: title.position,
                     });
                 }
+                if title.subject.is_some() {
+                    commands.push(Command::SetTitleSubject {
+                        input: id,
+                        subject: title.subject,
+                    });
+                }
                 if let Some(source) = &title.source {
                     commands.push(Command::SetTitleSource {
                         input: id,
@@ -2854,6 +2882,17 @@ impl State {
             },
             "Raccourcis".into(),
         ));
+        // Teams and match: as the project keeps them (checked as a whole).
+        let sport = project.sport.clone().unwrap_or_default();
+        if sport.is_valid() {
+            self.sport = sport.for_project();
+        } else {
+            self.sport = crate::sport::SportState::default();
+            load.problems.push(LoadProblem {
+                what: "Équipes et match".into(),
+                reason: "invalid teams or match in the project".into(),
+            });
+        }
         let replay = &project.replay;
         let inputs = |at: &[usize]| {
             at.iter()

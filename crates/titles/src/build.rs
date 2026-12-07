@@ -515,7 +515,7 @@ fn clock_quads(
                     x,
                     baseline,
                     cell,
-                    u32::from(clock.clock),
+                    u32::from(clock.slot()),
                     set,
                     role,
                     blank,

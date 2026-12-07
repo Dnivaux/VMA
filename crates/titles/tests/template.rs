@@ -432,3 +432,71 @@ fn elements_of_hidden_fields_are_left_out() {
             .any(|e| matches!(e, vma_titles::template::Element::Image(_)))
     );
 }
+
+/// Phase 8B: an element drawn only when its condition has a value; the show's clocks.
+#[test]
+fn conditions_and_the_shows_clocks() {
+    let json = r##"{
+  "format": "vma-titre", "version": 1, "name": "Score",
+  "elements": [
+    {"text": {"box": [0, 0, 100, 40], "value": "{home.short}", "size": 30}},
+    {"text": {"box": [0, 40, 100, 40], "value": "{home.suspension1.number}", "size": 30,
+              "if": "{home.suspension1.number}"}},
+    {"clock": {"box": [100, 40, 100, 40], "of": "home_suspension", "clock": 0, "size": 30,
+               "if": "{home.suspension1.number}"}},
+    {"clock": {"box": [100, 0, 100, 40], "of": "match", "size": 30}},
+    {"clock": {"box": [200, 0, 100, 40], "clock": 3, "size": 30}}
+  ]
+}"##;
+    let t = Template::parse(json).unwrap();
+    assert_eq!(
+        t.data_names(),
+        ["home.short", "home.suspension1.number"],
+        "each once, in order"
+    );
+    assert!(t.shows_match_clocks());
+    let slots: Vec<u8> = t
+        .elements
+        .iter()
+        .filter_map(|e| match e {
+            vma_titles::template::Element::Clock(c) => Some(c.slot()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(slots, [34, 32, 3], "the show's after the title's 32");
+
+    struct Suspended(bool);
+    impl Data for Suspended {
+        fn get(&self, name: &str) -> Option<String> {
+            (self.0 && name == "home.suspension1.number").then(|| "7".to_owned())
+        }
+    }
+    let values = Values::default();
+    let fill_with = |data: &dyn Data| {
+        let t = &t;
+        let values = &values;
+        t.shown(&|v| values.fill(t, v, data)).elements.len()
+    };
+    assert_eq!(
+        fill_with(&Suspended(false)),
+        3,
+        "no suspension: its number and clock left out"
+    );
+    assert_eq!(fill_with(&Suspended(true)), 5);
+
+    let bad = json.replace(r#""clock": 0, "size""#, r#""clock": 6, "size""#);
+    assert!(
+        matches!(Template::parse(&bad), Err(TemplateError::Invalid(m)) if m.contains("suspension 6")),
+        "a team shows 6 suspensions at most"
+    );
+    let unknown = json.replace(
+        r#""if": "{home.suspension1.number}"}},
+    {"clock""#,
+        r#""if": "{Inconnu}"}},
+    {"clock""#,
+    );
+    assert!(
+        Template::parse(&unknown).is_err(),
+        "a condition names known values only"
+    );
+}

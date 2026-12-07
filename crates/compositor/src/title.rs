@@ -23,8 +23,9 @@ pub const MAX_TITLE_INSTANCES: usize = 4096;
 /// Animation groups of a title.
 pub const TITLE_GROUPS: usize = 16;
 
-/// Clocks a title shows, at most.
-pub const TITLE_CLOCKS: usize = 32;
+/// Clocks a title shows, at most: 32 of its own, then 16 of the show (the match clock, the
+/// time-out, the suspensions: Phase 8B).
+pub const TITLE_CLOCKS: usize = 48;
 
 /// Glyph sets of the clocks (font and size), each 0–9, `:` and `.`.
 pub const DIGIT_SETS: usize = 4;
