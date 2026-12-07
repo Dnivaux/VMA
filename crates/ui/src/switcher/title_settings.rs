@@ -292,6 +292,14 @@ impl Switcher {
             ui.label(RichText::new("Mise en page en cours…").weak());
             return;
         };
+        if layout
+            .data
+            .iter()
+            .any(|n| n.starts_with("team.") || n.starts_with("player"))
+        {
+            self.title_subject(ui, view, id, title, &layout.data);
+            ui.separator();
+        }
         self.title_fields(ui, view, id, title, &layout.fields);
         ui.separator();
         self.title_presets(ui, view, id, title);
@@ -832,6 +840,109 @@ impl Switcher {
                 Command::SetTitleSource {
                     input: id,
                     source: Some(next),
+                },
+            );
+        }
+    }
+
+    /// Whom a sport title is about (Phase 8B): a team, a player of its roster (a second one
+    /// when the template names `player2`: a substitution).
+    fn title_subject(
+        &mut self,
+        ui: &mut egui::Ui,
+        view: &View<'_>,
+        id: InputId,
+        title: &TitleState,
+        data: &[String],
+    ) {
+        use vma_engine::{TeamSide, TitleSubject};
+        let sport = &view.state.sport;
+        let current = title.subject;
+        let mut subject = current.unwrap_or(TitleSubject {
+            team: TeamSide::Home,
+            player: None,
+            player2: None,
+        });
+        let initial = subject;
+        let players = data.iter().any(|n| n.starts_with("player."));
+        let second = data.iter().any(|n| n.starts_with("player2."));
+        ui.horizontal(|ui| {
+            let label = ui.label("Équipe");
+            egui::ComboBox::from_id_salt(("vma.title_team", id))
+                .selected_text(&sport.team(subject.team).name)
+                .show_ui(ui, |ui| {
+                    for side in TeamSide::ALL {
+                        if ui
+                            .selectable_label(subject.team == side, &sport.team(side).name)
+                            .clicked()
+                            && subject.team != side
+                        {
+                            subject = TitleSubject {
+                                team: side,
+                                player: None,
+                                player2: None,
+                            };
+                        }
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+        });
+        let roster = &sport.team(subject.team).players;
+        let pick = |ui: &mut egui::Ui, label: &str, which: &mut Option<u16>, salt: &str| {
+            ui.horizontal(|ui| {
+                let name = ui.label(label);
+                let shown = which
+                    .and_then(|n| roster.iter().find(|p| p.number == n))
+                    .map(|p| format!("{} · {}", p.number, p.name()))
+                    .or_else(|| which.map(|n| format!("n° {n}")))
+                    .unwrap_or_else(|| "personne".to_owned());
+                egui::ComboBox::from_id_salt((salt, id))
+                    .selected_text(shown)
+                    .height(360.0)
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(which.is_none(), "personne").clicked() {
+                            *which = None;
+                        }
+                        for p in roster {
+                            let text = format!("{} · {}", p.number, p.name());
+                            if ui
+                                .selectable_label(*which == Some(p.number), text)
+                                .clicked()
+                            {
+                                *which = Some(p.number);
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(name.id);
+            });
+        };
+        if players {
+            pick(ui, "Joueur", &mut subject.player, "vma.title_player");
+        }
+        if second {
+            pick(
+                ui,
+                "Joueur qui sort",
+                &mut subject.player2,
+                "vma.title_player2",
+            );
+        }
+        if roster.is_empty() && (players || second) {
+            ui.label(
+                RichText::new("Effectif vide : remplissez-le dans « Équipes »")
+                    .small()
+                    .weak(),
+            );
+        }
+        if subject != initial {
+            self.send(
+                ui,
+                view,
+                Command::SetTitleSubject {
+                    input: id,
+                    subject: Some(subject),
                 },
             );
         }

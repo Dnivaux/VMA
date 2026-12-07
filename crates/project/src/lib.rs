@@ -82,6 +82,15 @@ pub fn to_json(
                 .as_deref()
                 .and_then(|p| paths::relative(p, folder));
         }
+        let mut relative = std::collections::BTreeMap::new();
+        if let Some(sport) = project.sport.as_mut() {
+            sport.each_path(|name, path| {
+                if let Some(r) = paths::relative(path, folder) {
+                    relative.insert(name, r);
+                }
+            });
+        }
+        project.sport_relative = relative;
     }
     serde_json::to_string_pretty(&FileOut {
         format: FORMAT,
@@ -145,7 +154,16 @@ pub fn from_json(
                 stinger.file = Some(found);
             }
         }
+        let relative = std::mem::take(&mut project.sport_relative);
+        if let Some(sport) = project.sport.as_mut() {
+            sport.each_path(|name, path| {
+                if let Some(found) = found(folder, relative.get(&name).map(PathBuf::as_path)) {
+                    *path = found;
+                }
+            });
+        }
     }
+    project.sport_relative.clear();
     for input in &mut project.inputs {
         input.relative = None;
         input.data_relative = None;

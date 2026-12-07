@@ -293,6 +293,10 @@ impl RenderEngine {
         let stream_clock = config
             .stream_clock
             .unwrap_or_else(|| StreamClock::new(Instant::now(), 0));
+        // The clock `vma-control` dates gestures with, for whoever reads the config (the UI
+        // shows the match clock with it).
+        let mut config = config;
+        config.stream_clock = Some(stream_clock);
         // A few ticks of slack: `vma-io` passes them on at once (Phase 4 step 6).
         let guests = crate::GuestDoors::default();
         let (html_ticks_tx, html_ticks_rx) = crossbeam_channel::bounded(HTML_TICKS);

@@ -56,6 +56,10 @@ pub struct ProjectSnapshot {
     /// without time-out or suspension): a VMA started again after a fall finds the score.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sport: Option<crate::sport::SportState>,
+    /// The teams' logos and photos relative to the project's folder (as
+    /// [`ProjectInput::relative`]), by [`crate::sport::SportState::each_path`]'s names.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub sport_relative: std::collections::BTreeMap<String, PathBuf>,
 }
 
 fn default_hold_secs() -> u32 {
@@ -230,6 +234,7 @@ impl State {
             shortcuts: self.shortcuts.clone(),
             sport: (self.sport != crate::sport::SportState::default())
                 .then(|| self.sport.for_project()),
+            sport_relative: std::collections::BTreeMap::new(),
             replay: {
                 let replay = &self.replay;
                 let positions = |ids: &[vma_core::InputId]| {

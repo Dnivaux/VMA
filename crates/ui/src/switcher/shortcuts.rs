@@ -501,7 +501,9 @@ impl Switcher {
             if f.input != Arg::No {
                 input_choice(ui, &mut draft.shortcut, f, state);
             }
-            if f.selected {
+            if f.selected && f.category == catalogue::Category::Match {
+                team_choice(ui, &mut draft.shortcut);
+            } else if f.selected {
                 field_choice(ui, &mut draft.shortcut, state);
             }
             if f.value != Arg::No {
@@ -694,6 +696,35 @@ fn field_choice(ui: &mut egui::Ui, shortcut: &mut Shortcut, state: &State) {
                 .weak(),
         );
         shortcut.selected = (!text.trim().is_empty()).then(|| text.trim().to_owned());
+    });
+}
+
+/// The team of a match function (Phase 8B): `Home` or `Away`.
+fn team_choice(ui: &mut egui::Ui, shortcut: &mut Shortcut) {
+    ui.horizontal(|ui| {
+        let label = ui.label("Équipe");
+        let current = shortcut
+            .selected
+            .as_deref()
+            .and_then(vma_engine::TeamSide::parse)
+            .unwrap_or(vma_engine::TeamSide::Home);
+        let mut chosen = current;
+        egui::ComboBox::from_id_salt("vma.shortcut_team")
+            .selected_text(current.label())
+            .show_ui(ui, |ui| {
+                for side in vma_engine::TeamSide::ALL {
+                    ui.selectable_value(&mut chosen, side, side.label());
+                }
+            })
+            .response
+            .labelled_by(label.id);
+        shortcut.selected = Some(
+            match chosen {
+                vma_engine::TeamSide::Home => "Home",
+                vma_engine::TeamSide::Away => "Away",
+            }
+            .to_owned(),
+        );
     });
 }
 

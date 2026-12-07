@@ -533,6 +533,21 @@ impl SportState {
         out
     }
 
+    /// Each file it names (logos, photos), with a name: `home.logo`, `away.7.photo`.
+    pub fn each_path(&mut self, mut f: impl FnMut(String, &mut PathBuf)) {
+        for (side, team) in TeamSide::ALL.into_iter().zip(self.teams.iter_mut()) {
+            let prefix = side.prefix();
+            if let Some(logo) = team.logo.as_mut() {
+                f(format!("{prefix}.logo"), logo);
+            }
+            for p in &mut team.players {
+                if let Some(photo) = p.photo.as_mut() {
+                    f(format!("{prefix}.{}.photo", p.number), photo);
+                }
+            }
+        }
+    }
+
     /// Whether every part is valid (a project read from a file).
     pub fn is_valid(&self) -> bool {
         self.teams.iter().all(Team::is_valid)

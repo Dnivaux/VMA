@@ -34,6 +34,7 @@ mod project_bar;
 mod ptz;
 mod replay;
 mod shortcuts;
+mod sport;
 mod srt_input;
 mod stinger;
 mod title_settings;
@@ -43,6 +44,7 @@ pub use guest_settings::GuestFile;
 pub use project_bar::{ProjectNotice, ProjectRequest, ProjectView};
 pub use replay::ReplayFolder;
 pub use shortcuts::ShortcutsFile;
+pub use sport::TeamFile;
 pub use title_settings::TitleFile;
 
 /// Width of the transition column.
@@ -194,6 +196,8 @@ pub struct View<'a> {
     pub api: ApiView<'a>,
     /// What the last layout of a title prepared: its template's fields, its problems.
     pub titles: TitleLayouts<'a>,
+    /// The stream clock now (ns): the clocks of the match run on it.
+    pub stream_ns: u64,
 }
 
 /// What the last layout of each title prepared (`None`: not laid out yet).
@@ -291,6 +295,7 @@ pub struct Switcher {
     global_shortcuts_changed: bool,
     shortcuts_ui: shortcuts::ShortcutsUi,
     titles_ui: title_settings::TitleUi,
+    sport: sport::SportUi,
     /// Time of the last frame shown (messages from outside a frame).
     last_time: f64,
 }
@@ -355,6 +360,7 @@ impl Default for Switcher {
             global_shortcuts_changed: false,
             shortcuts_ui: shortcuts::ShortcutsUi::default(),
             titles_ui: title_settings::TitleUi::default(),
+            sport: sport::SportUi::default(),
             last_time: 0.0,
         }
     }
@@ -412,6 +418,8 @@ impl Switcher {
                     }
                     ui.separator();
                     self.automation_button(ui, view);
+                    ui.separator();
+                    self.sport_buttons(ui);
                 });
             });
         });
@@ -509,6 +517,7 @@ impl Switcher {
         self.iso_window(ui, view);
         self.about_window(ui);
         self.shortcuts_window(ui, view);
+        self.sport_windows(ui, view);
     }
 
     fn send(&mut self, ui: &egui::Ui, view: &View<'_>, command: Command) {

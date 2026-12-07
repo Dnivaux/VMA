@@ -64,6 +64,9 @@ struct Rig {
     titles_folder: Option<std::path::PathBuf>,
     titles: std::collections::HashMap<InputId, std::sync::Arc<vma_engine::TitleLayout>>,
     title_files: Vec<vma_ui::TitleFile>,
+    /// The stream clock now, and the team files asked for (Phase 8B).
+    stream_ns: u64,
+    team_files: Vec<vma_ui::TeamFile>,
     /// The project bar: what it shows, what it asked.
     project_path: Option<std::path::PathBuf>,
     project_modified: bool,
@@ -162,6 +165,8 @@ fn harness_on(state: State, render: bool) -> Harness<'static, Rig> {
         titles_folder: None,
         titles: std::collections::HashMap::new(),
         title_files: Vec::new(),
+        stream_ns: 0,
+        team_files: Vec::new(),
         project_path: None,
         project_modified: false,
         project_recent: Vec::new(),
@@ -258,6 +263,7 @@ fn harness_on(state: State, render: bool) -> Harness<'static, Rig> {
                     guest_host: rig.guest_settings.link_host().unwrap_or("192.0.2.10"),
                 },
                 titles: vma_ui::TitleLayouts(&|input| rig.titles.get(&input).cloned()),
+                stream_ns: rig.stream_ns,
             };
             rig.api_requests.extend(rig.switcher.take_api_request());
             rig.guest_requests.extend(rig.switcher.take_guest_request());
@@ -269,6 +275,7 @@ fn harness_on(state: State, render: bool) -> Harness<'static, Rig> {
             rig.files.extend(rig.switcher.take_file_request());
             rig.title_files
                 .extend(rig.switcher.take_title_file_request());
+            rig.team_files.extend(rig.switcher.take_team_file_request());
             rig.folders.extend(rig.switcher.take_folder_request());
             rig.replay_folders
                 .extend(rig.switcher.take_replay_folder_request());
@@ -3729,6 +3736,200 @@ fn a_title_follows_a_data_source() {
         [Command::StepDataRow {
             input: title,
             forward: true
+        }]
+    );
+}
+
+/// 8B.2 (H9, the « Match » window): big buttons send the match's gestures; a running
+/// time-out and suspensions show with their clocks and end from there; « Nouveau match » asks
+/// first.
+#[test]
+fn the_match_window_sends_its_gestures() {
+    use vma_engine::{ClockAction, MatchAction, Player, Team, TeamSide};
+    let mut state = state();
+    let mut home = Team::of(TeamSide::Home);
+    home.name = "Besançon".into();
+    home.short = "BES".into();
+    home.players.push(Player {
+        number: 7,
+        first: "Élodie".into(),
+        last: "Faure".into(),
+        ..Player::default()
+    });
+    state
+        .apply(&Command::SetTeam {
+            side: TeamSide::Home,
+            team: home,
+        })
+        .unwrap();
+    let mut h = harness(state);
+    h.get_by_label("Match").click();
+    h.run();
+    let gesture = |action| Command::Match {
+        action,
+        at_ns: None,
+    };
+    h.get_by_label("+1 BES").click();
+    h.run();
+    h.get_by_label("−1 VIS").click();
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [
+            gesture(MatchAction::Score {
+                side: TeamSide::Home,
+                delta: 1,
+                scorer: None
+            }),
+            gesture(MatchAction::Score {
+                side: TeamSide::Away,
+                delta: -1,
+                scorer: None
+            }),
+        ]
+    );
+    h.get_by_label("But de… (BES)").click();
+    h.run();
+    h.get_by_label("7 · Élodie Faure").click();
+    h.run();
+    h.get_by_label("Lancer le chrono").click();
+    h.run();
+    h.get_by_label("+1 s").click();
+    h.run();
+    h.get_by_label("Temps mort VIS (3 restant)").click();
+    h.run();
+    h.get_by_label("Période suivante").click();
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [
+            gesture(MatchAction::Score {
+                side: TeamSide::Home,
+                delta: 1,
+                scorer: Some(7)
+            }),
+            gesture(MatchAction::Clock(ClockAction::Toggle)),
+            gesture(MatchAction::Clock(ClockAction::Adjust { delta_ms: 1000 })),
+            gesture(MatchAction::Timeout {
+                side: TeamSide::Away
+            }),
+            gesture(MatchAction::Period { forward: true }),
+        ]
+    );
+    // A suspension of the roster, one by number.
+    h.get_by_label("Exclusion 2 min BES").click();
+    h.run();
+    click_button(&h, "7 · Élodie Faure", 0);
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [gesture(MatchAction::Suspension {
+            side: TeamSide::Home,
+            number: 7
+        })]
+    );
+    // What runs shows, with its clock, and ends from here.
+    for action in [
+        MatchAction::Clock(ClockAction::Start),
+        MatchAction::Suspension {
+            side: TeamSide::Home,
+            number: 7,
+        },
+        MatchAction::Timeout {
+            side: TeamSide::Away,
+        },
+    ] {
+        h.state_mut()
+            .state
+            .apply(&Command::Match {
+                action,
+                at_ns: Some(0),
+            })
+            .unwrap();
+    }
+    h.state_mut().stream_ns = 20_000_000_000;
+    h.run();
+    h.get_by_label_contains("Temps mort Visiteur : 00:40");
+    h.get_by_label_contains("BES · 7 Faure · 02:00");
+    h.get_by_label("Fin du temps mort").click();
+    h.run();
+    h.get_by_label("Fin de l'exclusion BES 7").click();
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [
+            gesture(MatchAction::TimeoutEnd),
+            gesture(MatchAction::SuspensionEnd {
+                side: TeamSide::Home,
+                number: 7
+            }),
+        ]
+    );
+    h.get_by_label("Nouveau match").click();
+    h.run();
+    assert!(h.state().sent().is_empty(), "asks first");
+    h.get_by_label("Oui, remettre à zéro").click();
+    h.run();
+    assert_eq!(h.state().sent(), [gesture(MatchAction::Reset)]);
+}
+
+/// 8B.2 (H8, the « Équipes » window): a name typed is sent when the field is left; players
+/// pasted from a spreadsheet join the roster; the rules follow the sport chosen; files are
+/// asked for.
+#[test]
+fn the_teams_window_edits_teams_and_rules() {
+    use vma_engine::{MatchRules, Sport, TeamSide};
+    let mut h = harness(state());
+    h.get_by_label("Équipes").click();
+    h.run();
+    h.get_by_label("Nom de l'équipe").focus();
+    h.run();
+    h.get_by_label("Nom de l'équipe").type_text(" Besançon");
+    h.run();
+    assert!(h.state().sent().is_empty(), "sent when the field is left");
+    h.get_by_label("Entraîneur").focus();
+    h.run();
+    let sent = h.state().sent();
+    let [Command::SetTeam { side, team }] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(
+        (*side, team.name.as_str()),
+        (TeamSide::Home, "Domicile Besançon")
+    );
+    h.state_mut().state.apply(&sent[0]).unwrap();
+    h.run();
+    h.get_by_label("Coller depuis un tableur").click();
+    h.run();
+    h.get_by_role(Role::MultilineTextInput).focus();
+    h.run();
+    h.get_by_role(Role::MultilineTextInput)
+        .type_text("7\tÉlodie\tFaure\tGardienne\n10\tZoë\tMartin\n");
+    h.run();
+    h.get_by_label("Ajouter ces joueurs").click();
+    h.run();
+    let sent = h.state().sent();
+    let [Command::SetTeam { team, .. }] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(team.players.len(), 2);
+    assert_eq!(team.players[1].last, "Martin");
+    h.get_by_label("Charger une équipe…").click();
+    h.run();
+    assert_eq!(
+        h.state().team_files,
+        [vma_ui::TeamFile::Load(TeamSide::Home)]
+    );
+    h.get_by_label("Match et règles").click();
+    h.run();
+    h.get_by_label("Sport").click();
+    h.run();
+    h.get_by_label("Basket").click();
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [Command::SetMatchRules {
+            rules: MatchRules::of(Sport::Basketball)
         }]
     );
 }

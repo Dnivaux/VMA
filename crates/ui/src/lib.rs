@@ -21,8 +21,8 @@ pub use output_stats::{OutputStatsRow, output_stats};
 pub use project::ProjectFiles;
 pub use switcher::{
     ApiView, AudioView, CaptureChoice, FileKind, GuestFile, Images, IoView, ProjectNotice,
-    ProjectRequest, ProjectView, ReplayFolder, ShortcutsFile, Switcher, TitleFile, TitleLayouts,
-    View,
+    ProjectRequest, ProjectView, ReplayFolder, ShortcutsFile, Switcher, TeamFile, TitleFile,
+    TitleLayouts, View,
 };
 pub use tally::{TALLY_PREVIEW, TALLY_PROGRAM, Tally};
 
@@ -146,6 +146,8 @@ enum Pick {
     Shortcuts(ShortcutsFile),
     /// A title's template, picture or presets.
     Title(TitleFile),
+    /// A team's logo, a photo, a roster, a team file.
+    Team(TeamFile),
 }
 
 /// File dialog running on its own thread: the UI keeps drawing while it is open.
@@ -326,6 +328,7 @@ impl MainUi {
             project: self.project.view(),
             api: self.api.view(),
             titles: TitleLayouts(&titles),
+            stream_ns: self.engine.config().stream_clock.map_or(0, |c| c.now()),
         };
         self.switcher.show(ui, &view);
         let request = self.switcher.take_project_request();
@@ -370,7 +373,8 @@ impl MainUi {
                     .take_shortcuts_file_request()
                     .map(Pick::Shortcuts)
             })
-            .or_else(|| self.switcher.take_title_file_request().map(Pick::Title));
+            .or_else(|| self.switcher.take_title_file_request().map(Pick::Title))
+            .or_else(|| self.switcher.take_team_file_request().map(Pick::Team));
         if let Some(pick) = wanted
             && self.picker.is_none()
         {
@@ -431,6 +435,13 @@ impl MainUi {
                         self.picker = None;
                         return;
                     }
+                    Pick::Team(which) => {
+                        let state = self.engine.state().load();
+                        let commands = self.engine.commands();
+                        self.switcher.set_team_file(which, &path, &state, &commands);
+                        self.picker = None;
+                        return;
+                    }
                 };
                 let command = Command::AddInput { spec, name: None };
                 if let Err(e) = self.engine.commands().send(Source::Ui, command) {
@@ -456,7 +467,7 @@ fn open_dialog(pick: Pick, ctx: egui::Context) -> Option<Picker> {
                     Some("Dossier du replay (un SSD dédié de préférence)")
                 }
                 Pick::ReplayFolder(ReplayFolder::Iso) => Some("Dossier des fichiers ISO"),
-                Pick::GuestFile(_) | Pick::Shortcuts(_) | Pick::Title(_) => None,
+                Pick::GuestFile(_) | Pick::Shortcuts(_) | Pick::Title(_) | Pick::Team(_) => None,
             };
             if let Some(title) = folder_title {
                 let folder = rfd::FileDialog::new().set_title(title).pick_folder();
@@ -490,6 +501,42 @@ fn open_dialog(pick: Pick, ctx: egui::Context) -> Option<Picker> {
                     ShortcutsFile::Import => {
                         dialog.set_title("Importer des raccourcis").pick_file()
                     }
+                };
+                let _ = tx.send(file);
+                ctx.request_repaint();
+                return;
+            }
+            if let Pick::Team(which) = &pick {
+                let images = |title: &str| {
+                    rfd::FileDialog::new()
+                        .set_title(title)
+                        .add_filter("Images", &["png", "jpg", "jpeg"])
+                        .add_filter("Tous les fichiers", &["*"])
+                        .pick_file()
+                };
+                let file = match which {
+                    TeamFile::Logo(_) => images("Logo de l'équipe"),
+                    TeamFile::Photo(_, number) => images(&format!("Photo du joueur n° {number}")),
+                    TeamFile::RosterImport(_) => rfd::FileDialog::new()
+                        .set_title("Importer un effectif (CSV)")
+                        .add_filter("CSV", &["csv", "txt", "tsv"])
+                        .add_filter("Tous les fichiers", &["*"])
+                        .pick_file(),
+                    TeamFile::RosterExport(_) => rfd::FileDialog::new()
+                        .set_title("Exporter l'effectif (CSV)")
+                        .add_filter("CSV", &["csv"])
+                        .set_file_name("effectif.csv")
+                        .save_file(),
+                    TeamFile::Save(_) => rfd::FileDialog::new()
+                        .set_title("Enregistrer l'équipe")
+                        .add_filter("Équipes VMA", &["vma-equipe"])
+                        .set_file_name("equipe.vma-equipe")
+                        .save_file(),
+                    TeamFile::Load(_) => rfd::FileDialog::new()
+                        .set_title("Charger une équipe")
+                        .add_filter("Équipes VMA", &["vma-equipe"])
+                        .add_filter("Tous les fichiers", &["*"])
+                        .pick_file(),
                 };
                 let _ = tx.send(file);
                 ctx.request_repaint();

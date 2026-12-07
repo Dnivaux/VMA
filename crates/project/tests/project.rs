@@ -369,3 +369,56 @@ fn a_title_data_file_moves_with_the_show() {
         }
     );
 }
+
+/// 8B.2 (H8): the teams, their logos and photos move with the show; the score is kept.
+#[test]
+fn teams_and_their_pictures_move_with_the_show() {
+    use vma_engine::{MatchAction, Player, Team, TeamSide};
+    let dir = folder("teams");
+    let before = dir.join("avant");
+    touch(&before.join("logos/bes.png"));
+    touch(&before.join("photos/7.jpg"));
+    let mut state = State::new(HD50);
+    let mut home = Team::of(TeamSide::Home);
+    home.name = "Besançon".into();
+    home.logo = Some(before.join("logos/bes.png"));
+    home.players.push(Player {
+        number: 7,
+        first: "Élodie".into(),
+        last: "Faure".into(),
+        photo: Some(before.join("photos/7.jpg")),
+        ..Player::default()
+    });
+    state
+        .apply(&Command::SetTeam {
+            side: TeamSide::Home,
+            team: home,
+        })
+        .unwrap();
+    state
+        .apply(&Command::Match {
+            action: MatchAction::ScoreSet {
+                side: TeamSide::Away,
+                value: 12,
+            },
+            at_ns: None,
+        })
+        .unwrap();
+    let mut secrets = Secrets::default();
+    save(&before.join("show.vma"), &state.project(), &mut secrets).unwrap();
+    let after = dir.join("après");
+    std::fs::rename(&before, &after).unwrap();
+    let opened = open(&after.join("show.vma"), &secrets).unwrap();
+    let mut loaded = State::new(HD50);
+    loaded.apply(&opened.load()).unwrap();
+    let home = loaded.sport.team(TeamSide::Home);
+    assert_eq!(
+        home.logo.as_deref(),
+        Some(after.join("logos/bes.png").as_path())
+    );
+    assert_eq!(
+        home.players[0].photo.as_deref(),
+        Some(after.join("photos/7.jpg").as_path())
+    );
+    assert_eq!(loaded.sport.game.score(TeamSide::Away).score, 12);
+}
