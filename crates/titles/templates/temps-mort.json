@@ -1,0 +1,20 @@
+{
+  "format": "vma-titre",
+  "version": 1,
+  "name": "Temps mort",
+  "category": "sport",
+  "fields": [
+    {"name": "Titre", "kind": "text", "default": "Temps mort"},
+    {"name": "Accent", "kind": "colour", "default": "#FFB400"},
+    {"name": "Fond", "kind": "colour", "default": "#14161CF0"}
+  ],
+  "elements": [
+    {"rect": {"box": [640, 850, 640, 130], "fill": "{Fond}", "radius": 12, "group": "fond"}},
+    {"rect": {"box": [640, 850, 640, 10], "fill": "{match.timeout_colour}", "group": "fond"}},
+    {"image": {"box": [660, 875, 90, 90], "value": "{match.timeout_logo}", "group": "texte"}},
+    {"text": {"box": [766, 866, 300, 52], "value": "{Titre}", "font": "Barlow Bold", "size": 36, "colour": "{Accent}", "uppercase": true, "group": "texte"}},
+    {"text": {"box": [766, 918, 300, 50], "value": "{match.timeout_team}", "font": "Barlow Condensed Bold", "size": 32, "colour": "#FFFFFF", "uppercase": true, "group": "texte"}},
+    {"clock": {"box": [1070, 860, 190, 110], "of": "timeout", "size": 72, "font": "Barlow Bold", "colour": "#FFFFFF", "format": "m:ss", "align": "center", "group": "texte"}}
+  ],
+  "animations": {"in": [{"group": "fond", "kind": "fade", "ms": 250}, {"group": "fond", "kind": "slide", "from": "bottom", "ms": 300, "distance": 40}, {"group": "texte", "kind": "fade", "ms": 250, "delay_ms": 150}], "out": [{"group": "*", "kind": "fade", "ms": 250}]}
+}

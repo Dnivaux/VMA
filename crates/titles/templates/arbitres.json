@@ -1,0 +1,19 @@
+{
+  "format": "vma-titre",
+  "version": 1,
+  "name": "Arbitres et officiels",
+  "category": "sport",
+  "fields": [
+    {"name": "Titre", "kind": "text", "default": "Arbitres"},
+    {"name": "Noms", "kind": "text", "default": "{match.officials}"},
+    {"name": "Accent", "kind": "colour", "default": "#FFB400"},
+    {"name": "Fond", "kind": "colour", "default": "#14161CF0"}
+  ],
+  "elements": [
+    {"rect": {"box": [96, 820, 900, 180], "fill": "{Fond}", "radius": 8, "group": "fond"}},
+    {"rect": {"box": [96, 820, 12, 180], "fill": "{Accent}", "group": "fond"}},
+    {"text": {"box": [132, 828, 840, 50], "value": "{Titre}", "font": "Barlow Bold", "size": 34, "colour": "{Accent}", "uppercase": true, "group": "texte"}},
+    {"text": {"box": [132, 880, 840, 112], "value": "{Noms}", "font": "Barlow SemiBold", "size": 34, "colour": "#FFFFFF", "valign": "top", "fit": "wrap", "max_lines": 3, "group": "texte"}}
+  ],
+  "animations": {"in": [{"group": "fond", "kind": "fade", "ms": 250}, {"group": "fond", "kind": "slide", "from": "left", "ms": 300, "distance": 40}, {"group": "texte", "kind": "fade", "ms": 250, "delay_ms": 150}], "out": [{"group": "*", "kind": "fade", "ms": 250}]}
+}

@@ -1,0 +1,28 @@
+{
+  "format": "vma-titre",
+  "version": 1,
+  "name": "Présentation du match",
+  "category": "sport",
+  "fields": [
+    {"name": "Titre", "kind": "text", "default": "{match.competition}"},
+    {"name": "Ligne1", "kind": "text", "default": "{match.venue}"},
+    {"name": "Ligne2", "kind": "text", "default": "{match.date}  {match.time}"},
+    {"name": "Contre", "kind": "text", "default": "VS"},
+    {"name": "Fond", "kind": "colour", "default": "#0E1016F2"},
+    {"name": "Accent", "kind": "colour", "default": "#FFB400"}
+  ],
+  "elements": [
+    {"rect": {"box": [0, 0, 1920, 1080], "fill": "{Fond}", "fill2": "#1B1F2AF4", "gradient": "down", "group": "fond"}},
+    {"text": {"box": [160, 110, 1600, 70], "value": "{Titre}", "font": "Barlow Bold", "size": 44, "colour": "{Accent}", "align": "center", "uppercase": true, "group": "texte"}},
+    {"image": {"box": [300, 280, 360, 360], "value": "{home.logo}", "group": "texte"}},
+    {"image": {"box": [1260, 280, 360, 360], "value": "{away.logo}", "group": "texte"}},
+    {"text": {"box": [810, 390, 300, 140], "value": "{Contre}", "font": "Barlow Bold", "size": 110, "colour": "#FFFFFF", "align": "center", "group": "texte"}},
+    {"text": {"box": [140, 680, 680, 100], "value": "{home.name}", "font": "Barlow Condensed Bold", "size": 64, "colour": "#FFFFFF", "align": "center", "uppercase": true, "group": "texte"}},
+    {"text": {"box": [1100, 680, 680, 100], "value": "{away.name}", "font": "Barlow Condensed Bold", "size": 64, "colour": "#FFFFFF", "align": "center", "uppercase": true, "group": "texte"}},
+    {"rect": {"box": [300, 790, 360, 10], "fill": "{home.colour}", "group": "fond"}},
+    {"rect": {"box": [1260, 790, 360, 10], "fill": "{away.colour}", "group": "fond"}},
+    {"text": {"box": [160, 880, 1600, 60], "value": "{Ligne1}", "font": "Barlow SemiBold", "size": 40, "colour": "#FFFFFF", "align": "center", "group": "texte"}},
+    {"text": {"box": [160, 946, 1600, 52], "value": "{Ligne2}", "font": "Barlow SemiBold", "size": 34, "colour": "#C8CAD0", "align": "center", "group": "texte"}}
+  ],
+  "animations": {"in": [{"group": "fond", "kind": "fade", "ms": 250}, {"group": "texte", "kind": "fade", "ms": 250, "delay_ms": 150}], "out": [{"group": "*", "kind": "fade", "ms": 250}]}
+}

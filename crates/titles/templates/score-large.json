@@ -1,0 +1,27 @@
+{
+  "format": "vma-titre",
+  "version": 1,
+  "name": "Score large",
+  "category": "sport",
+  "fields": [
+    {"name": "Fond", "kind": "colour", "default": "#1C1F28F0"},
+    {"name": "Accent", "kind": "colour", "default": "#FFB400"}
+  ],
+  "elements": [
+    {"rect": {"box": [440, 40, 1040, 110], "fill": "{Fond}", "radius": 12, "fill2": "#0B0C10F0", "gradient": "down", "group": "fond"}},
+    {"image": {"box": [460, 50, 90, 90], "value": "{home.logo}", "group": "texte"}},
+    {"text": {"box": [560, 40, 310, 100], "value": "{home.name}", "font": "Barlow Condensed Bold", "size": 40, "colour": "#FFFFFF", "align": "right", "uppercase": true, "group": "texte"}},
+    {"rect": {"box": [560, 132, 310, 6], "fill": "{home.colour}", "group": "fond"}},
+    {"rect": {"box": [880, 50, 160, 90], "fill": "#0B0C10", "radius": 8, "group": "fond"}},
+    {"text": {"box": [880, 50, 76, 90], "value": "{home.score}", "font": "Barlow Bold", "size": 60, "colour": "#FFFFFF", "align": "center", "group": "texte"}},
+    {"rect": {"box": [952, 93, 16, 6], "fill": "#FFFFFF", "group": "fond"}},
+    {"text": {"box": [964, 50, 76, 90], "value": "{away.score}", "font": "Barlow Bold", "size": 60, "colour": "#FFFFFF", "align": "center", "group": "texte"}},
+    {"text": {"box": [1050, 40, 310, 100], "value": "{away.name}", "font": "Barlow Condensed Bold", "size": 40, "colour": "#FFFFFF", "align": "left", "uppercase": true, "group": "texte"}},
+    {"rect": {"box": [1050, 132, 310, 6], "fill": "{away.colour}", "group": "fond"}},
+    {"image": {"box": [1370, 50, 90, 90], "value": "{away.logo}", "group": "texte"}},
+    {"rect": {"box": [860, 150, 200, 40], "fill": "{Accent}", "radius": 6, "group": "fond"}},
+    {"text": {"box": [864, 150, 80, 40], "value": "{match.period_short}", "font": "Barlow Bold", "size": 24, "colour": "#14161C", "align": "center", "group": "texte"}},
+    {"clock": {"box": [940, 150, 116, 40], "of": "match", "size": 28, "font": "Barlow Bold", "colour": "#14161C", "align": "center", "group": "texte"}}
+  ],
+  "animations": {"in": [{"group": "fond", "kind": "fade", "ms": 250}, {"group": "fond", "kind": "slide", "from": "top", "ms": 300, "distance": 40}, {"group": "texte", "kind": "fade", "ms": 250, "delay_ms": 150}], "out": [{"group": "*", "kind": "fade", "ms": 250}]}
+}

@@ -1,0 +1,28 @@
+{
+  "format": "vma-titre",
+  "version": 1,
+  "name": "Mi-temps / Score final",
+  "category": "sport",
+  "fields": [
+    {"name": "Titre", "kind": "text", "default": "Mi-temps"},
+    {"name": "Accent", "kind": "colour", "default": "#FFB400"},
+    {"name": "Fond", "kind": "colour", "default": "#0E1016F2"}
+  ],
+  "elements": [
+    {"rect": {"box": [0, 0, 1920, 1080], "fill": "{Fond}", "fill2": "#1B1F2AF4", "gradient": "down", "group": "fond"}},
+    {"text": {"box": [160, 110, 1600, 60], "value": "{match.competition}", "font": "Barlow SemiBold", "size": 36, "colour": "#C8CAD0", "align": "center", "uppercase": true, "group": "texte"}},
+    {"text": {"box": [160, 180, 1600, 100], "value": "{Titre}", "font": "Barlow Bold", "size": 76, "colour": "{Accent}", "align": "center", "uppercase": true, "group": "texte"}},
+    {"image": {"box": [330, 330, 300, 300], "value": "{home.logo}", "group": "texte"}},
+    {"image": {"box": [1290, 330, 300, 300], "value": "{away.logo}", "group": "texte"}},
+    {"text": {"box": [680, 330, 260, 300], "value": "{home.score}", "font": "Barlow Bold", "size": 210, "colour": "#FFFFFF", "align": "center", "group": "texte"}},
+    {"rect": {"box": [940, 484, 40, 14], "fill": "#FFFFFF", "group": "fond"}},
+    {"text": {"box": [980, 330, 260, 300], "value": "{away.score}", "font": "Barlow Bold", "size": 210, "colour": "#FFFFFF", "align": "center", "group": "texte"}},
+    {"text": {"box": [150, 660, 660, 90], "value": "{home.name}", "font": "Barlow Condensed Bold", "size": 56, "colour": "#FFFFFF", "align": "center", "uppercase": true, "group": "texte"}},
+    {"text": {"box": [1110, 660, 660, 90], "value": "{away.name}", "font": "Barlow Condensed Bold", "size": 56, "colour": "#FFFFFF", "align": "center", "uppercase": true, "group": "texte"}},
+    {"rect": {"box": [330, 756, 300, 8], "fill": "{home.colour}", "group": "fond"}},
+    {"rect": {"box": [1290, 756, 300, 8], "fill": "{away.colour}", "group": "fond"}},
+    {"text": {"box": [150, 790, 660, 170], "value": "{home.scorers}", "font": "Barlow SemiBold", "size": 30, "colour": "#C8CAD0", "align": "center", "valign": "top", "fit": "wrap", "max_lines": 4, "if": "{home.scorers}", "group": "texte"}},
+    {"text": {"box": [1110, 790, 660, 170], "value": "{away.scorers}", "font": "Barlow SemiBold", "size": 30, "colour": "#C8CAD0", "align": "center", "valign": "top", "fit": "wrap", "max_lines": 4, "if": "{away.scorers}", "group": "texte"}}
+  ],
+  "animations": {"in": [{"group": "fond", "kind": "fade", "ms": 250}, {"group": "texte", "kind": "fade", "ms": 250, "delay_ms": 150}], "out": [{"group": "*", "kind": "fade", "ms": 250}]}
+}

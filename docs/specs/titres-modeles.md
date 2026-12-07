@@ -52,8 +52,32 @@ défilants, textes de 4 Kio, fichier de 1 Mio.
 
 Partout où un élément prend une valeur (texte, couleur, image, police), on écrit du texte où
 les **champs sont entre accolades** : `"{Nom}"`, `"{Fonction} · {Lieu}"`. Les données du
-match s'écrivent de même avec un préfixe : `{home.name}`, `{away.score}`, `{match.period}`,
-`{team.…}`, `{player.…}`, `{data.…}` (Phase 8B). Un nom inconnu fait refuser le modèle.
+match s'écrivent de même avec un préfixe (Phase 8B, liste plus bas) : `{home.name}`,
+`{away.score}`, `{match.period}`, `{team.…}`, `{player.…}`, `{player2.…}`. Un nom inconnu
+fait refuser le modèle.
+
+### Les données du match (Phase 8B)
+
+Une seule équipe domicile (`home`), une seule visiteur (`away`), un seul match : tous les
+modèles lisent les mêmes valeurs, changer le score à un endroit le change partout.
+
+| Nom | Valeur |
+|---|---|
+| `home.name`, `home.short`, `home.coach` | nom, nom court (3 lettres), entraîneur |
+| `home.colour`, `home.colour2`, `home.logo` | couleur principale, couleur du texte posé dessus, logo |
+| `home.score`, `home.scorers` | score ; buteurs « Faure (3) · Martin » |
+| `home.timeouts`, `home.timeouts_left` | temps morts pris, restants |
+| `home.suspensions` | exclusions en cours |
+| `home.suspension1.number` … `.name`, `.last` | la 1re exclusion en cours (à finir la première), jusqu'à 6 ; vide sinon |
+| `home.player1.number` … `.name`, `.first`, `.last`, `.position`, `.photo` | 1er joueur de l'effectif, jusqu'à 30 ; vide sinon |
+| `away.…` | les mêmes pour l'équipe visiteur |
+| `team.…` | les mêmes pour l'équipe dont parle le titre (réglages du titre) |
+| `player.number`, `.name`, `.first`, `.last`, `.position`, `.photo`, `.goals`, `.suspended` | le joueur dont parle le titre (`.team.…` : son équipe) |
+| `player2.…` | le second joueur (un changement : celui qui sort) |
+| `match.period`, `match.period_short`, `match.period_number` | « 2e mi-temps », « MT2 », « 2 » |
+| `match.competition`, `match.venue`, `match.date`, `match.time`, `match.officials`, `match.sport` | présentation du match |
+| `match.timeout` | « 1 » pendant un temps mort, vide sinon |
+| `match.timeout_team`, `match.timeout_short`, `match.timeout_colour`, `match.timeout_logo` | l'équipe en temps mort |
 
 Couleurs : `#RRGGBB` ou `#RRGGBBAA` (l'alpha en dernier : `#14161CE6` est presque opaque).
 
@@ -109,7 +133,10 @@ sans faire tomber le titre.
 ```
 
 `clock` : lequel des 32 chronos du titre (0 à 31), que l'on règle, part, s'arrête par les
-commandes du titre. `format` : `mm:ss`, `m:ss`, `mm:ss.d`, `m:ss.d`, `hh:mm:ss`, `h:mm:ss`.
+commandes du titre. `of` (Phase 8B) montre un chrono du match à la place : `match` (le
+chrono du match), `timeout` (le temps mort en cours), `home_suspension` / `away_suspension`
+(une exclusion de l'équipe, `clock` : 0 pour celle qui finit la première, jusqu'à 5),
+`player_suspension` (l'exclusion du joueur du titre). `format` : `mm:ss`, `m:ss`, `mm:ss.d`, `m:ss.d`, `hh:mm:ss`, `h:mm:ss`.
 Les chiffres ont tous la même largeur : le chrono ne danse pas.
 
 ### `ticker` : un bandeau défilant
@@ -123,6 +150,12 @@ Le texte entre par le bord droit de sa boîte et va vers la gauche, sans fin ; i
 visible que dans sa boîte. `speed` : pixels du canevas par seconde (150 par défaut) ; `gap` :
 l'espace avant qu'il recommence (160) ; les lignes du texte sont mises bout à bout,
 séparées par `separator`. Il repart du bord droit à chaque animation d'entrée.
+
+### Un élément sous condition : `if`
+
+Tout élément peut porter `"if": "{home.suspension1.number}"` : il n'est dessiné que si cette
+valeur, une fois remplie, n'est pas vide (une exclusion, un temps mort, une photo, un
+entraîneur…).
 
 ## Les animations
 
@@ -153,3 +186,21 @@ séparées par `separator`. Il repart du bord droit à chaque animation d'entré
 | `defilant` | Titre, Texte, Couleur, Accent, CouleurTexte, Police |
 | `lieu-date` | Lieu, Date, Couleur, Accent, CouleurTexte, Police |
 | `logo` | Logo |
+
+Modèles sport (Phase 8B, menu « Ajouter → Titre → Sport »), tous liés aux équipes et au
+match ; leurs champs ont pour défaut des données du match, qu'on peut remplacer :
+
+| Nom | Ce qu'il montre | Champs |
+|---|---|---|
+| `score` | score d'angle : noms courts, couleurs, scores, chrono, période ; exclusions (2 par équipe) et temps mort dessous | Fond, Accent, TempsMort |
+| `score-large` | bandeau haut : logos, noms, score, période et chrono | Fond, Accent |
+| `presentation` | plein écran : compétition, logos, noms, lieu, date, heure | Titre, Ligne1, Ligne2, Contre, Fond, Accent |
+| `composition` | plein écran : effectif de l'équipe du titre (16), entraîneur | Titre, Entraineur, Fond |
+| `joueur` | bandeau : numéro, nom, poste, couleurs de l'équipe, photo | Infos, Fond |
+| `but` | buteur (s'il est choisi) et nouveau score | Titre, Fond |
+| `exclusion` | joueur exclu et le chrono de son exclusion | Titre, Couleur, Fond |
+| `temps-mort` | équipe en temps mort, son logo, le chrono du temps mort | Titre, Accent, Fond |
+| `mi-temps` | plein écran : score, logos, buteurs | Titre (« Mi-temps », « Score final »), Accent, Fond |
+| `arbitres` | bandeau : arbitres et officiels | Titre, Noms, Accent, Fond |
+| `changement` | joueur qui entre, joueur qui sort | Entre, Sort, Fond |
+| `statistique` | deux équipes face à face, 4 lignes saisies ou d'une source | Titre, Stat1Nom… Stat4Vis, Fond |

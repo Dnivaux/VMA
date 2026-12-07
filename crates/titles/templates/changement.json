@@ -1,0 +1,22 @@
+{
+  "format": "vma-titre",
+  "version": 1,
+  "name": "Changement",
+  "category": "sport",
+  "fields": [
+    {"name": "Entre", "kind": "text", "default": "Entre"},
+    {"name": "Sort", "kind": "text", "default": "Sort"},
+    {"name": "Fond", "kind": "colour", "default": "#14161CF0"}
+  ],
+  "elements": [
+    {"rect": {"box": [96, 846, 900, 154], "fill": "{Fond}", "radius": 8, "group": "fond"}},
+    {"rect": {"box": [96, 846, 12, 154], "fill": "{team.colour}", "group": "fond"}},
+    {"text": {"box": [128, 856, 150, 64], "value": "{Entre}", "font": "Barlow Bold", "size": 30, "colour": "#4CAF50", "uppercase": true, "group": "texte"}},
+    {"text": {"box": [280, 856, 100, 64], "value": "{player.number}", "font": "Barlow Bold", "size": 46, "colour": "#FFFFFF", "align": "center", "group": "texte"}},
+    {"text": {"box": [390, 856, 580, 64], "value": "{player.name}", "font": "Barlow Condensed Bold", "size": 44, "colour": "#FFFFFF", "uppercase": true, "group": "texte"}},
+    {"text": {"box": [128, 926, 150, 64], "value": "{Sort}", "font": "Barlow Bold", "size": 30, "colour": "#E53935", "uppercase": true, "group": "texte"}},
+    {"text": {"box": [280, 926, 100, 64], "value": "{player2.number}", "font": "Barlow Bold", "size": 46, "colour": "#FFFFFF", "align": "center", "group": "texte"}},
+    {"text": {"box": [390, 926, 580, 64], "value": "{player2.name}", "font": "Barlow Condensed Bold", "size": 44, "colour": "#FFFFFF", "uppercase": true, "group": "texte"}}
+  ],
+  "animations": {"in": [{"group": "fond", "kind": "fade", "ms": 250}, {"group": "fond", "kind": "slide", "from": "left", "ms": 300, "distance": 40}, {"group": "texte", "kind": "fade", "ms": 250, "delay_ms": 150}], "out": [{"group": "*", "kind": "fade", "ms": 250}]}
+}

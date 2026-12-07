@@ -1,0 +1,21 @@
+{
+  "format": "vma-titre",
+  "version": 1,
+  "name": "But",
+  "category": "sport",
+  "fields": [
+    {"name": "Titre", "kind": "text", "default": "But !"},
+    {"name": "Fond", "kind": "colour", "default": "#14161CF0"}
+  ],
+  "elements": [
+    {"rect": {"box": [360, 770, 1200, 100], "fill": "{team.colour}", "radius": 10, "group": "fond"}},
+    {"text": {"box": [390, 770, 330, 100], "value": "{Titre}", "font": "Barlow Bold", "size": 72, "colour": "{team.colour2}", "uppercase": true, "group": "texte"}},
+    {"text": {"box": [730, 770, 140, 100], "value": "{player.number}", "font": "Barlow Bold", "size": 64, "colour": "{team.colour2}", "align": "center", "if": "{player.number}", "group": "texte"}},
+    {"text": {"box": [870, 770, 670, 100], "value": "{player.name}", "font": "Barlow Condensed Bold", "size": 54, "colour": "{team.colour2}", "uppercase": true, "if": "{player.name}", "group": "texte"}},
+    {"rect": {"box": [520, 870, 880, 72], "fill": "{Fond}", "radius": 8, "group": "fond"}},
+    {"text": {"box": [540, 870, 320, 72], "value": "{home.name}", "font": "Barlow Condensed Bold", "size": 34, "colour": "#FFFFFF", "align": "right", "uppercase": true, "group": "texte"}},
+    {"text": {"box": [870, 870, 180, 72], "value": "{home.score} - {away.score}", "font": "Barlow Bold", "size": 48, "colour": "#FFFFFF", "align": "center", "group": "texte"}},
+    {"text": {"box": [1060, 870, 320, 72], "value": "{away.name}", "font": "Barlow Condensed Bold", "size": 34, "colour": "#FFFFFF", "uppercase": true, "group": "texte"}}
+  ],
+  "animations": {"in": [{"group": "fond", "kind": "fade", "ms": 250}, {"group": "fond", "kind": "slide", "from": "bottom", "ms": 300, "distance": 60}, {"group": "texte", "kind": "fade", "ms": 250, "delay_ms": 150}], "out": [{"group": "*", "kind": "fade", "ms": 250}]}
+}

@@ -1,0 +1,20 @@
+{
+  "format": "vma-titre",
+  "version": 1,
+  "name": "Joueur",
+  "category": "sport",
+  "fields": [
+    {"name": "Infos", "kind": "text", "default": "{player.position}"},
+    {"name": "Fond", "kind": "colour", "default": "#14161CF0"}
+  ],
+  "elements": [
+    {"rect": {"box": [96, 846, 140, 154], "fill": "{team.colour}", "radius": 8, "group": "fond"}},
+    {"text": {"box": [96, 846, 140, 154], "value": "{player.number}", "font": "Barlow Bold", "size": 92, "colour": "{team.colour2}", "align": "center", "group": "texte"}},
+    {"rect": {"box": [236, 846, 700, 104], "fill": "{Fond}", "group": "fond"}},
+    {"text": {"box": [262, 852, 650, 92], "value": "{player.name}", "font": "Barlow Condensed Bold", "size": 62, "colour": "#FFFFFF", "uppercase": true, "group": "texte"}},
+    {"rect": {"box": [236, 950, 560, 50], "fill": "{team.colour2}", "group": "fond"}},
+    {"text": {"box": [262, 952, 510, 46], "value": "{Infos}", "font": "Barlow SemiBold", "size": 30, "colour": "{team.colour}", "uppercase": true, "group": "texte"}},
+    {"image": {"box": [936, 826, 150, 174], "value": "{player.photo}", "fit": "cover", "if": "{player.photo}", "group": "texte"}}
+  ],
+  "animations": {"in": [{"group": "fond", "kind": "wipe", "from": "left", "ms": 350}, {"group": "texte", "kind": "fade", "ms": 250, "delay_ms": 200}, {"group": "texte", "kind": "slide", "from": "left", "ms": 300, "delay_ms": 200, "distance": 40}], "out": [{"group": "*", "kind": "fade", "ms": 250}]}
+}

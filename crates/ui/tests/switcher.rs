@@ -3495,6 +3495,25 @@ fn titles_are_added_from_the_menu() {
             name: None
         }]
     );
+    // The sport ones in their own menu (Phase 8B).
+    assert!(h.query_by_label("Score large").is_none());
+    h.get_by_label("Ajouter un input").click();
+    h.run();
+    h.get_by_label("Titre").hover();
+    h.run();
+    h.get_by_label("Sport").hover();
+    h.run();
+    h.get_by_label("Score large").click();
+    h.run();
+    assert_eq!(
+        h.state().sent(),
+        [Command::AddInput {
+            spec: InputSpec::Title {
+                template: vma_engine::TitleTemplate::Builtin("score-large".into()),
+            },
+            name: None
+        }]
+    );
     h.get_by_label("Ajouter un input").click();
     h.run();
     h.get_by_label("Titre").hover();

@@ -1,0 +1,21 @@
+{
+  "format": "vma-titre",
+  "version": 1,
+  "name": "Exclusion",
+  "category": "sport",
+  "fields": [
+    {"name": "Titre", "kind": "text", "default": "Exclusion 2 minutes"},
+    {"name": "Couleur", "kind": "colour", "default": "#E53935"},
+    {"name": "Fond", "kind": "colour", "default": "#14161CF0"}
+  ],
+  "elements": [
+    {"rect": {"box": [96, 880, 860, 110], "fill": "{Fond}", "radius": 8, "group": "fond"}},
+    {"rect": {"box": [96, 880, 140, 110], "fill": "{team.colour}", "radius": 8, "group": "fond"}},
+    {"text": {"box": [96, 880, 140, 110], "value": "{team.short}", "font": "Barlow Bold", "size": 44, "colour": "{team.colour2}", "align": "center", "uppercase": true, "group": "texte"}},
+    {"text": {"box": [260, 884, 440, 40], "value": "{Titre}", "font": "Barlow Bold", "size": 28, "colour": "{Couleur}", "uppercase": true, "group": "texte"}},
+    {"text": {"box": [260, 926, 90, 60], "value": "{player.number}", "font": "Barlow Bold", "size": 46, "colour": "#FFFFFF", "group": "texte"}},
+    {"text": {"box": [350, 926, 380, 60], "value": "{player.name}", "font": "Barlow Condensed Bold", "size": 40, "colour": "#FFFFFF", "uppercase": true, "group": "texte"}},
+    {"clock": {"box": [740, 880, 200, 110], "of": "player_suspension", "size": 64, "font": "Barlow Bold", "colour": "{Couleur}", "format": "m:ss", "align": "center", "group": "texte"}}
+  ],
+  "animations": {"in": [{"group": "fond", "kind": "fade", "ms": 250}, {"group": "fond", "kind": "slide", "from": "left", "ms": 300, "distance": 40}, {"group": "texte", "kind": "fade", "ms": 250, "delay_ms": 150}], "out": [{"group": "*", "kind": "fade", "ms": 250}]}
+}

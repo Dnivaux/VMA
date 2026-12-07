@@ -58,8 +58,8 @@ pub(super) struct TitleUi {
     file_request: Option<TitleFile>,
     /// The operator's templates, and when they were listed.
     folder: Option<(Instant, Vec<PathBuf>)>,
-    /// VMA's templates: key and name.
-    builtins: Vec<(&'static str, String)>,
+    /// VMA's templates: key, name, a sport one.
+    builtins: Vec<(&'static str, String, bool)>,
     /// The address being typed for a data source.
     source_url: String,
     /// A data source's sheet and XML path being typed (sent when the field is left).
@@ -155,14 +155,15 @@ impl Switcher {
                 self.titles_ui.builtins = vma_titles::BUILTIN_TEMPLATES
                     .iter()
                     .filter_map(|(key, json)| {
-                        Some((*key, vma_titles::Template::parse(json).ok()?.name))
+                        let t = vma_titles::Template::parse(json).ok()?;
+                        Some((*key, t.name, t.category == "sport"))
                     })
                     .collect();
             }
             let builtins = self.titles_ui.builtins.clone();
-            for (key, name) in builtins {
-                if ui.button(&name).clicked() {
-                    self.send(
+            let add = |this: &mut Self, ui: &mut egui::Ui, key: &str, name: &str| {
+                if ui.button(name).clicked() {
+                    this.send(
                         ui,
                         view,
                         Command::AddInput {
@@ -174,7 +175,16 @@ impl Switcher {
                     );
                     ui.close();
                 }
+            };
+            for (key, name, _) in builtins.iter().filter(|b| !b.2) {
+                add(self, ui, key, name);
             }
+            // The sport ones (Phase 8B) read the teams and the match.
+            ui.menu_button((icons::tinted(ui, Icon::Trophy), "Sport"), |ui| {
+                for (key, name, _) in builtins.iter().filter(|b| b.2) {
+                    add(self, ui, key, name);
+                }
+            });
             if let Some(folder) = view.io.titles_folder {
                 let files = self.titles_folder(folder);
                 if !files.is_empty() {

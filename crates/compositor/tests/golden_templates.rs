@@ -1,7 +1,7 @@
-//! The general templates VMA comes with (Phase 8A step 5; H1): each one, laid out by
-//! `vma-titles` with the values an operator would type, drawn in 1080p over a known Program
-//! and compared to its reference picture. The ticker is drawn part way through its scroll,
-//! the clock at 4:37.
+//! The templates VMA comes with (Phase 8A step 5, 8B step 3; H1): each one, laid out by
+//! `vma-titles` with the values an operator would type (the sport ones: a match under way),
+//! drawn in 1080p over a known Program and compared to its reference picture. The ticker is
+//! drawn part way through its scroll, the clock at 4:37.
 //!
 //! Golden pictures `tests/golden/template_<name>.png`; after an intentional visual change:
 //! `VMA_UPDATE_GOLDEN=1 cargo nextest run -p vma-compositor --test golden_templates`, then
@@ -21,7 +21,9 @@ use vma_compositor::{
     readback,
 };
 use vma_core::{Resolution, Rgb8};
-use vma_titles::{Atlas, Atlases, Fonts, ImageAtlas, NoData, Template, Values, build, builtin};
+use vma_titles::{
+    Atlas, Atlases, Data, Fonts, ImageAtlas, NoData, Template, Values, build, builtin,
+};
 
 const W: u32 = 1920;
 const H: u32 = 1080;
@@ -62,6 +64,19 @@ impl Rig {
         ticker_ns: u64,
         clock_ms: u32,
     ) -> Vec<u8> {
+        self.render_with(name, values, &NoData, &[(0, clock_ms)], ticker_ns)
+    }
+
+    /// Template `name` with `values` and the show's `data`, its clocks (slot, ms) set, its
+    /// elements without value left out (as `vma-title-layout` does).
+    fn render_with(
+        &self,
+        name: &str,
+        values: &[(&str, &str)],
+        data: &dyn Data,
+        clocks: &[(usize, u32)],
+        ticker_ns: u64,
+    ) -> Vec<u8> {
         let template = Template::parse(builtin(name).unwrap()).unwrap();
         let values = Values(
             values
@@ -69,11 +84,12 @@ impl Rig {
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
                 .collect(),
         );
+        let template = template.shown(&|v| values.fill(&template, v, data));
         let (mut glyphs, mut images) = (Atlas::new(), ImageAtlas::new());
         let built = build(
             &template,
             &values,
-            &NoData,
+            data,
             &self.fonts,
             Atlases {
                 glyphs: &mut glyphs,
@@ -107,7 +123,9 @@ impl Rig {
                 frame.digit_bearing[k * 12 + d] = set.bearing[d];
             }
         }
-        frame.set_clock(0, clock_ms);
+        for (slot, ms) in clocks {
+            frame.set_clock(*slot, *ms);
+        }
         for (n, t) in built.tickers.iter().enumerate() {
             frame.set_ticker(n, t.area, t.shift(ticker_ns));
         }
@@ -227,6 +245,166 @@ fn the_general_templates_match_their_pictures() {
         let img = rig.render(name, &values, ticker_ns, 277_000);
         // Away from every template: the Program exactly (the title is transparent there).
         assert_eq!(px(&img, 960, 540), BG, "{name}");
+        check_golden(name, &img);
+    }
+}
+
+/// A match under way: Besançon 17 – 15 Metz in the second half, a suspension each, a time-out
+/// of Metz; the roster of Besançon; the title about its goalkeeper (and a substitution).
+struct Show {
+    data: std::collections::HashMap<String, String>,
+}
+
+impl Data for Show {
+    fn get(&self, name: &str) -> Option<String> {
+        self.data.get(name).cloned()
+    }
+}
+
+fn show(logo: &str, photo: &str) -> Show {
+    let mut d = std::collections::HashMap::new();
+    let mut put = |k: &str, v: &str| {
+        d.insert(k.to_owned(), v.to_owned());
+    };
+    for (side, name, short, colour, score, scorers) in [
+        (
+            "home",
+            "Besançon",
+            "BES",
+            "#1E5AA8",
+            "17",
+            "Faure (5) · Martin (4) · Roux (3)",
+        ),
+        (
+            "away",
+            "Metz Handball",
+            "MET",
+            "#C8102E",
+            "15",
+            "Lambert (6) · n° 9 (2)",
+        ),
+    ] {
+        put(&format!("{side}.name"), name);
+        put(&format!("{side}.short"), short);
+        put(&format!("{side}.colour"), colour);
+        put(&format!("{side}.colour2"), "#FFFFFF");
+        put(&format!("{side}.logo"), logo);
+        put(&format!("{side}.score"), score);
+        put(&format!("{side}.scorers"), scorers);
+        put(&format!("{side}.suspension2.number"), "");
+    }
+    put("home.suspension1.number", "7");
+    put("away.suspension1.number", "12");
+    let roster = [
+        (1, "Lucie Bernard"),
+        (7, "Élodie Faure"),
+        (10, "Zoë Martin"),
+        (11, "Léa Roux"),
+        (13, "Inès Garnier"),
+        (14, "Chloé Lefèvre"),
+        (16, "Manon Girard"),
+        (18, "Jade Bonnet"),
+        (20, "Camille Dupuis"),
+        (21, "Sarah Morel"),
+        (22, "Emma Fournier"),
+        (23, "Louise Mercier"),
+        (24, "Anaïs Blanc"),
+        (25, "Clara Guérin"),
+    ];
+    for (n, (number, name)) in roster.iter().enumerate() {
+        put(&format!("team.player{}.number", n + 1), &number.to_string());
+        put(&format!("team.player{}.name", n + 1), name);
+    }
+    for k in ["name", "short", "colour", "colour2", "logo"] {
+        let v = d.get(&format!("home.{k}")).cloned().unwrap();
+        d.insert(format!("team.{k}"), v);
+    }
+    let mut put = |k: &str, v: &str| {
+        d.insert(k.to_owned(), v.to_owned());
+    };
+    put("team.coach", "Kévin Moreau");
+    put("player.number", "7");
+    put("player.name", "Élodie Faure");
+    put("player.position", "Gardienne");
+    put("player.photo", photo);
+    put("player2.number", "10");
+    put("player2.name", "Zoë Martin");
+    put("match.period", "2e mi-temps");
+    put("match.period_short", "MT2");
+    put("match.competition", "Nationale 1 féminine · 12e journée");
+    put("match.venue", "Palais des sports · Besançon");
+    put("match.date", "Samedi 12 décembre 2026");
+    put("match.time", "20 h 30");
+    put(
+        "match.officials",
+        "Jean Dupont · Marie Leroy\nDélégué : Paul Martin",
+    );
+    put("match.timeout", "1");
+    put("match.timeout_team", "Metz Handball");
+    put("match.timeout_short", "MET");
+    put("match.timeout_colour", "#C8102E");
+    put("match.timeout_logo", logo);
+    Show { data: d }
+}
+
+/// A player's photo: a face-like oval on a flat background, 300 × 400.
+fn photo_file() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("vma-templates-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("photo.jpg");
+    let picture = image::RgbImage::from_fn(300, 400, |x, y| {
+        let (dx, dy) = ((x as f32 - 150.0) / 90.0, (y as f32 - 170.0) / 120.0);
+        if dx * dx + dy * dy < 1.0 {
+            image::Rgb([220, 180, 150])
+        } else {
+            image::Rgb([40, 60, (y / 3) as u8])
+        }
+    });
+    picture.save(&path).unwrap();
+    path
+}
+
+#[test]
+fn the_sport_templates_match_their_pictures() {
+    let rig = Rig::new();
+    let logo = logo_file().to_string_lossy().replace('\\', "/");
+    let photo = photo_file().to_string_lossy().replace('\\', "/");
+    let show = show(&logo, &photo);
+    // Match clock 41:27 (slot 32), time-out 0:38 (33), suspensions 1:23 (34) and 0:12 (40),
+    // the title's player's suspension 1:23 (46).
+    let clocks = [
+        (32, 2_487_000),
+        (33, 38_000),
+        (34, 83_000),
+        (40, 12_000),
+        (46, 83_000),
+    ];
+    let stats = [
+        ("Stat1Dom", "31"),
+        ("Stat1Vis", "28"),
+        ("Stat2Dom", "12"),
+        ("Stat2Vis", "9"),
+        ("Stat3Dom", "7"),
+        ("Stat3Vis", "11"),
+        ("Stat4Dom", "2"),
+        ("Stat4Vis", "3"),
+    ];
+    let cases: [(&str, &[(&str, &str)]); 12] = [
+        ("score", &[]),
+        ("score-large", &[]),
+        ("presentation", &[]),
+        ("composition", &[]),
+        ("joueur", &[]),
+        ("but", &[]),
+        ("exclusion", &[]),
+        ("temps-mort", &[]),
+        ("mi-temps", &[("Titre", "Score final")]),
+        ("arbitres", &[]),
+        ("changement", &[]),
+        ("statistique", &stats),
+    ];
+    for (name, values) in cases {
+        let img = rig.render_with(name, values, &show, &clocks, 0);
         check_golden(name, &img);
     }
 }

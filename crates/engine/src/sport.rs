@@ -902,11 +902,20 @@ impl SportState {
                 .timeout
                 .map(|t| self.team(t.side).short_name())
                 .unwrap_or_default(),
+            "timeout_colour" => g.timeout.map_or_else(
+                || "#00000000".to_owned(),
+                |t| self.team(t.side).colour.clone(),
+            ),
+            "timeout_logo" => g
+                .timeout
+                .and_then(|t| self.team(t.side).logo.as_ref())
+                .map(|p| p.display().to_string())
+                .unwrap_or_default(),
             _ => return None,
         })
     }
 
-    /// « Dupont 3 · Martin 2 · n° 9 »: who scored for `side`, most goals first.
+    /// « Dupont (3) · Martin (2) · n° 9 »: who scored for `side`, most goals first.
     pub fn scorers(&self, side: TeamSide) -> String {
         let mut counts: Vec<(u16, usize)> = Vec::new();
         for number in self.game.score(side).goals.iter().flatten() {
@@ -933,7 +942,7 @@ impl SportState {
                     .filter(|n| !n.is_empty())
                     .unwrap_or_else(|| format!("n° {number}"));
                 if *goals > 1 {
-                    format!("{who} {goals}")
+                    format!("{who} ({goals})")
                 } else {
                     who
                 }
@@ -1051,7 +1060,7 @@ mod tests {
         assert_eq!(s.datum(None, "home.score").as_deref(), Some("3"));
         assert_eq!(
             s.datum(None, "home.scorers").as_deref(),
-            Some("Faure 2 · Martin")
+            Some("Faure (2) · Martin")
         );
         s.apply(
             MatchAction::Score {
