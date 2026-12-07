@@ -355,6 +355,7 @@ impl Switcher {
                         value: None,
                         duration_ms: None,
                         selected: None,
+                        ..Default::default()
                     },
                 });
                 self.shortcuts_ui.capturing = false;
@@ -539,8 +540,39 @@ impl Switcher {
                 });
             }
         }
+        // A button of the web controller (Phase 8C).
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut draft.shortcut.web, "Montrer dans le contrôleur web");
+            if draft.shortcut.web {
+                let label = ui.label("Titre");
+                ui.add(
+                    egui::TextEdit::singleline(&mut draft.shortcut.title)
+                        .hint_text(draft.shortcut.function.clone())
+                        .desired_width(140.0),
+                )
+                .labelled_by(label.id);
+                let mut on = !draft.shortcut.colour.is_empty();
+                ui.checkbox(&mut on, "Couleur");
+                if on {
+                    let hex = draft.shortcut.colour.trim_start_matches('#');
+                    let byte = |at: usize| {
+                        hex.get(at..at + 2)
+                            .and_then(|h| u8::from_str_radix(h, 16).ok())
+                            .unwrap_or(60)
+                    };
+                    let mut rgb = [byte(0), byte(2), byte(4)];
+                    ui.color_edit_button_srgb(&mut rgb);
+                    draft.shortcut.colour = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
+                } else {
+                    draft.shortcut.colour.clear();
+                }
+                if draft.shortcut.input.is_some() {
+                    ui.checkbox(&mut draft.shortcut.thumbnail, "Vignette de l'input");
+                }
+            }
+        });
 
-        let problem = if draft.shortcut.key.is_empty() {
+        let problem = if draft.shortcut.key.is_empty() && !draft.shortcut.web {
             Some("Choisissez une touche (« Trouver… »)".to_owned())
         } else {
             function.and_then(|f| missing_parameter(&draft.shortcut, f))
@@ -594,6 +626,7 @@ fn keys_of(key: Key, modifiers: egui::Modifiers) -> Shortcut {
         value: None,
         duration_ms: None,
         selected: None,
+        ..Default::default()
     }
 }
 

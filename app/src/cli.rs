@@ -73,6 +73,9 @@ Options :
   --titles-load          pendant le soak, quatre titres en overlay (bandeau lié à un fichier CSV
                          en avance automatique, chrono qui tourne, défilant, titre changé chaque
                          seconde), un overlay sorti / rentré toutes les 6 s (8A, H15)
+  --match-load           pendant le soak, un match de handball joué vite (but toutes les 2 s,
+                         exclusions, temps morts, périodes de 4 min) et quatre titres sport en
+                         overlay (score, joueur, exclusion, but) (8B, H15)
   --replay-load <dossier>
                          pendant le soak, le replay au travail (F7) : les inputs enregistrés
                          pour le replay et en ISO dans ce dossier (un SSD de préférence),
@@ -177,6 +180,8 @@ pub struct SoakOptions {
     pub auto_load: bool,
     /// Four titles in the overlays at work during the soak (8A, H15).
     pub titles_load: bool,
+    /// A match played fast and four sport titles during the soak (8B, H15).
+    pub match_load: bool,
 }
 
 /// Environment variable holding the stream key, to keep it out of the command line.
@@ -233,6 +238,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Options> 
     let mut guest_load = false;
     let mut auto_load = false;
     let mut titles_load = false;
+    let mut match_load = false;
     let mut fullscreen_source = vma_engine::ViewSource::Program;
     let mut report = None;
     let mut help = false;
@@ -310,6 +316,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Options> 
             "--guest-load" => guest_load = true,
             "--auto-load" => auto_load = true,
             "--titles-load" => titles_load = true,
+            "--match-load" => match_load = true,
             "--replay-load" => {
                 replay_load = Some(PathBuf::from(value::<String>(&mut args, &arg)?));
             }
@@ -347,6 +354,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Options> 
             guest_load,
             auto_load,
             titles_load,
+            match_load,
         }),
         None if hostile
             || report.is_some()
@@ -356,11 +364,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> anyhow::Result<Options> 
             || guest_load
             || auto_load
             || titles_load
+            || match_load
             || replay_load.is_some() =>
         {
             bail!(
                 "--hostile, --report, --sync-check, --api-load, --ptz-load, --guest-load, \
-                 --auto-load, --titles-load et --replay-load exigent --soak"
+                 --auto-load, --titles-load, --match-load et --replay-load exigent --soak"
             )
         }
         None => None,
@@ -637,6 +646,7 @@ mod tests {
                 guest_load: false,
                 auto_load: false,
                 titles_load: false,
+                match_load: false,
             })
         );
         assert!(
@@ -655,6 +665,14 @@ mod tests {
                 .titles_load
         );
         assert!(parse_str("--titles-load").is_err());
+        assert!(
+            parse_str("--soak 60 --match-load")
+                .unwrap()
+                .soak
+                .unwrap()
+                .match_load
+        );
+        assert!(parse_str("--match-load").is_err());
         assert!(
             parse_str("--soak 60 --inputs 2 --guest-load")
                 .unwrap()

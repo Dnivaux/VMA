@@ -454,14 +454,14 @@ async fn leave(
 
 /// TCP connections made TLS ones, the handshakes on their own tasks: a slow client never
 /// holds the others back.
-struct TlsListener {
+pub(crate) struct TlsListener {
     accepted: mpsc::Receiver<(tokio_rustls::server::TlsStream<TcpStream>, SocketAddr)>,
     local: SocketAddr,
     accepting: tokio::task::JoinHandle<()>,
 }
 
 impl TlsListener {
-    fn start(listener: TcpListener, acceptor: TlsAcceptor) -> Self {
+    pub(crate) fn start(listener: TcpListener, acceptor: TlsAcceptor) -> Self {
         let local = listener
             .local_addr()
             .unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], 0)));

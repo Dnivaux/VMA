@@ -81,6 +81,10 @@ struct Rig {
     guest_settings: vma_api::guests::GuestSettings,
     guest_requests: Vec<vma_api::guests::GuestSettings>,
     guest_files: Vec<vma_ui::GuestFile>,
+    /// The web controller: its settings, what became of it, what was asked (Phase 8C).
+    web_settings: vma_api::web::WebSettings,
+    web_status: vma_api::ServerStatus,
+    web_requests: Vec<vma_api::web::WebSettings>,
 }
 
 impl Rig {
@@ -178,6 +182,9 @@ fn harness_on(state: State, render: bool) -> Harness<'static, Rig> {
         guest_settings: vma_api::guests::GuestSettings::default(),
         guest_requests: Vec::new(),
         guest_files: Vec::new(),
+        web_settings: vma_api::web::WebSettings::default(),
+        web_status: vma_api::ServerStatus::Off,
+        web_requests: Vec::new(),
     };
     let builder = Harness::builder()
         // A 1080p screen: the inputs and the mixer side by side.
@@ -261,11 +268,15 @@ fn harness_on(state: State, render: bool) -> Harness<'static, Rig> {
                     ))),
                     guest_settings: &rig.guest_settings,
                     guest_host: rig.guest_settings.link_host().unwrap_or("192.0.2.10"),
+                    web: &rig.web_status,
+                    web_settings: &rig.web_settings,
+                    web_host: "192.0.2.10",
                 },
                 titles: vma_ui::TitleLayouts(&|input| rig.titles.get(&input).cloned()),
                 stream_ns: rig.stream_ns,
             };
             rig.api_requests.extend(rig.switcher.take_api_request());
+            rig.web_requests.extend(rig.switcher.take_web_request());
             rig.guest_requests.extend(rig.switcher.take_guest_request());
             rig.guest_files
                 .extend(rig.switcher.take_guest_file_request());
@@ -3255,6 +3266,7 @@ fn shortcut(
         value: None,
         duration_ms: None,
         selected: None,
+        ..Default::default()
     }
 }
 
@@ -3951,4 +3963,32 @@ fn the_teams_window_edits_teams_and_rules() {
             rules: MatchRules::of(Sport::Basketball)
         }]
     );
+}
+
+/// 8C.2 (H11, Réglages → Contrôleur web): closed at first; opened and applied; once open, the
+/// link, its QR code and « Nouveau lien » (another token).
+#[test]
+fn the_web_controller_is_opened_in_the_settings() {
+    let mut h = harness(state());
+    h.get_by_label("Réglages").click();
+    h.run();
+    click_in_settings(&mut h, "Ouvert aux tablettes et téléphones du réseau local");
+    click_in_settings(&mut h, "Appliquer au contrôleur web");
+    let asked = std::mem::take(&mut h.state_mut().web_requests);
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].open);
+    // VMA completes it and serves.
+    let mut serving = asked[0].clone();
+    serving.complete();
+    let token = serving.token.clone();
+    h.state_mut().web_settings = serving;
+    h.state_mut().web_status =
+        vma_api::ServerStatus::Listening(std::net::SocketAddr::from(([0, 0, 0, 0], 8092)));
+    h.run();
+    h.get_by_label(&format!("http://192.0.2.10:8092/?k={token}"));
+    h.get_by_label("QR code du contrôleur web");
+    click_in_settings(&mut h, "Nouveau lien");
+    let asked = std::mem::take(&mut h.state_mut().web_requests);
+    assert_eq!(asked.len(), 1);
+    assert_ne!(asked[0].token, token, "another link");
 }

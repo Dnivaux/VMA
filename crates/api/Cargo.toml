@@ -10,6 +10,9 @@ publish.workspace = true
 [dependencies]
 vma-core.workspace = true
 vma-engine.workspace = true
+vma-clock.workspace = true
+image.workspace = true
+getrandom.workspace = true
 tokio.workspace = true
 axum.workspace = true
 serde.workspace = true

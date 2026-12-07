@@ -786,7 +786,8 @@ impl SportState {
         match prefix {
             "home" => self.team_datum(TeamSide::Home, rest),
             "away" => self.team_datum(TeamSide::Away, rest),
-            "team" => self.team_datum(subject?.team, rest),
+            // A title about no one yet speaks of the home team.
+            "team" => self.team_datum(subject.map_or(TeamSide::Home, |s| s.team), rest),
             "player" => {
                 let s = subject?;
                 self.player_datum(s.team, s.player?, rest)
@@ -1244,6 +1245,11 @@ mod tests {
         );
         assert_eq!(d("team.player31.name"), None, "30 listed");
         assert_eq!(s.datum(None, "player.name"), None, "about no one");
+        assert_eq!(
+            s.datum(None, "team.name").as_deref(),
+            Some("Besançon"),
+            "about no team: the home team"
+        );
         assert_eq!(d("home.short").as_deref(), Some("DOM"));
         assert_eq!(d("match.period_short").as_deref(), Some("MT1"));
     }

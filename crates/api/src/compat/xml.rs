@@ -473,6 +473,7 @@ mod tests {
                     field("Logo", TitleFieldKind::Image, ""),
                 ],
                 clocks: Vec::new(),
+                data: Vec::new(),
             },
         });
         for command in [

@@ -12,6 +12,8 @@ pub mod guests;
 mod native;
 pub mod pictures;
 mod tally;
+pub mod web;
+pub mod web_state;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
@@ -143,6 +145,16 @@ pub(crate) struct Shared {
     pub(crate) levels: std::sync::Arc<std::sync::OnceLock<Levels>>,
     /// The automates' pictures (none without a render engine).
     pub(crate) pictures: std::sync::Arc<std::sync::OnceLock<std::sync::Arc<pictures::Pictures>>>,
+    /// The stream clock the engine dates the match's clocks on (the web controller shows
+    /// them).
+    pub(crate) stream: std::sync::Arc<std::sync::OnceLock<vma_clock::StreamClock>>,
+}
+
+impl Shared {
+    /// The stream clock now (0 without one).
+    pub(crate) fn stream_ns(&self) -> u64 {
+        self.stream.get().map_or(0, vma_clock::StreamClock::now)
+    }
 }
 
 /// The running APIs; dropped, they stop.
@@ -152,6 +164,8 @@ pub struct Api {
     shared: Shared,
     /// The guests' server (ADR 0019), if started.
     guests: Option<std::sync::Arc<std::sync::Mutex<ServerStatus>>>,
+    /// The web controller (ADR 0022), if started.
+    web: Option<std::sync::Arc<std::sync::Mutex<ServerStatus>>>,
 }
 
 impl std::fmt::Debug for Api {
@@ -194,6 +208,7 @@ impl Api {
             automate_ids: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1)),
             levels: std::sync::Arc::new(std::sync::OnceLock::new()),
             pictures: std::sync::Arc::new(std::sync::OnceLock::new()),
+            stream: std::sync::Arc::new(std::sync::OnceLock::new()),
         };
         let mut status = ApiStatus::default();
         if let Some(address) = config.native {
@@ -221,6 +236,48 @@ impl Api {
             status,
             shared,
             guests: None,
+            web: None,
+        })
+    }
+
+    /// The stream clock of the engine (the match's clocks). Once: later calls are ignored.
+    pub fn set_stream_clock(&self, clock: vma_clock::StreamClock) {
+        let _ = self.shared.stream.set(clock);
+    }
+
+    /// Starts the web controller (ADR 0022) if `settings` serve; `tls`: its certificate when
+    /// HTTPS is asked (the guests' one). What became of it: [`Self::web_status`].
+    pub fn start_web(
+        &mut self,
+        settings: &web::WebSettings,
+        tls: Option<std::sync::Arc<tokio_rustls::rustls::ServerConfig>>,
+    ) {
+        let status = std::sync::Arc::new(std::sync::Mutex::new(ServerStatus::Off));
+        self.web = Some(std::sync::Arc::clone(&status));
+        if !settings.serves() {
+            return;
+        }
+        let images = std::sync::Arc::new(web_state::Images::default());
+        if let Some(pictures) = self.shared.pictures.get() {
+            pictures::Pictures::serve_web(pictures, std::sync::Arc::clone(&images));
+        }
+        let shared = web::WebShared {
+            shared: self.shared.clone(),
+            settings: std::sync::Arc::new(settings.clone()),
+            images,
+        };
+        let address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, settings.port));
+        if let Some(runtime) = &self.runtime {
+            runtime.spawn(web::run(address, shared, tls, status));
+        }
+    }
+
+    /// What the web controller is (`Off` while closed).
+    pub fn web_status(&self) -> ServerStatus {
+        self.web.as_ref().map_or(ServerStatus::Off, |s| {
+            s.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
         })
     }
 

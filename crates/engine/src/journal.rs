@@ -43,6 +43,8 @@ pub enum Origin {
     Automate(crate::automation::AutomateId),
     /// `vma-data` (a data source's values, its automatic advance).
     Data,
+    /// The web controller (Phase 8C).
+    Web,
 }
 
 impl From<Source> for Origin {
@@ -53,6 +55,7 @@ impl From<Source> for Origin {
             Source::Script => Self::Script,
             Source::Automate(id) => Self::Automate(id),
             Source::Data => Self::Data,
+            Source::Web => Self::Web,
         }
     }
 }
@@ -66,6 +69,7 @@ impl Origin {
             Self::Script => Some(Source::Script),
             Self::Automate(id) => Some(Source::Automate(id)),
             Self::Data => Some(Source::Data),
+            Self::Web => Some(Source::Web),
             Self::Render => None,
         }
     }

@@ -21,6 +21,7 @@ pub(super) fn resolve(cx: &Ctx<'_>, name: &str) -> Option<Result<Vec<Command>, C
             | "matchtimeout"
             | "matchtimeoutend"
             | "matchsuspension"
+            | "settitleplayer"
     );
     known.then(|| match_call(cx, name))
 }
@@ -84,6 +85,40 @@ fn match_call(cx: &Ctx<'_>, name: &str) -> Result<Vec<Command>, CompatError> {
                 side: team(cx)?,
                 number,
             })
+        }
+        "settitleplayer" => {
+            // The player a title is about: `Input` the title, `SelectedName` the team, `Value`
+            // the number (none: no player).
+            let input = cx.required_input()?;
+            if cx
+                .state
+                .input(input)
+                .and_then(|i| i.title.as_ref())
+                .is_none()
+            {
+                return Err(CompatError::Refused(format!(
+                    "input {} is not a title",
+                    cx.call.param("Input").unwrap_or("")
+                )));
+            }
+            let player = cx
+                .call
+                .param("Value")
+                .map(|v| {
+                    v.trim()
+                        .trim_start_matches('#')
+                        .parse::<u16>()
+                        .map_err(|_| cx.invalid("Value", v))
+                })
+                .transpose()?;
+            Ok(vec![Command::SetTitleSubject {
+                input,
+                subject: Some(vma_engine::TitleSubject {
+                    team: team(cx)?,
+                    player,
+                    player2: None,
+                }),
+            }])
         }
         _ => Err(CompatError::Unsupported(cx.name())),
     }

@@ -183,7 +183,16 @@ pub(crate) struct Pictures {
     /// `vma-pictures`, joined by [`Self::stop`]: never left running while the process exits
     /// (it may hold the last reference to GPU buffers).
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
+    /// The shared file, once an automate asked for it.
+    shm: Mutex<Option<SharedFile>>,
+    /// The web controller's thumbnails (ADR 0022 § 4), coded here while a page wants them.
+    web: Mutex<Option<Arc<crate::web_state::Images>>>,
 }
+
+/// The web controller's place in `wanted` (automates' connections count from 1).
+const WEB: u32 = u32::MAX;
+/// JPEG quality of the web controller's thumbnails.
+const JPEG_QUALITY: u8 = 75;
 
 impl Pictures {
     pub(crate) fn new(source: Arc<dyn PictureSource>, state: StateReader) -> Arc<Self> {
@@ -192,6 +201,8 @@ impl Pictures {
             state,
             wanted: Mutex::new(Vec::new()),
             file: Mutex::new(None),
+            shm: Mutex::new(None),
+            web: Mutex::new(None),
             stop: Arc::new(AtomicBool::new(false)),
             thread: Mutex::new(None),
         })
@@ -233,17 +244,53 @@ impl Pictures {
     fn start(self: &Arc<Self>) -> Result<PathBuf, String> {
         let path = default_dir().join(format!("vma-pictures-{}", std::process::id()));
         let file = SharedFile::create(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let me = Arc::clone(self);
-        let thread = std::thread::Builder::new()
-            .name("vma-pictures".into())
-            .spawn(move || me.run(file))
-            .map_err(|e| e.to_string())?;
-        *self.thread.lock().unwrap_or_else(PoisonError::into_inner) = Some(thread);
+        *self.shm.lock().unwrap_or_else(PoisonError::into_inner) = Some(file);
+        self.ensure_thread()?;
         tracing::info!(path = %path.display(), "automates' pictures shared");
         Ok(path)
     }
 
-    fn run(&self, mut file: SharedFile) {
+    /// Starts `vma-pictures` if it does not run yet.
+    fn ensure_thread(self: &Arc<Self>) -> Result<(), String> {
+        let mut thread = self.thread.lock().unwrap_or_else(PoisonError::into_inner);
+        if thread.is_none() {
+            let me = Arc::clone(self);
+            *thread = Some(
+                std::thread::Builder::new()
+                    .name("vma-pictures".into())
+                    .spawn(move || me.run())
+                    .map_err(|e| e.to_string())?,
+            );
+        }
+        Ok(())
+    }
+
+    /// The web controller's thumbnails come from here while a page wants them.
+    pub(crate) fn serve_web(me: &Arc<Self>, images: Arc<crate::web_state::Images>) {
+        let weak = Arc::downgrade(me);
+        images.on_demand(move |on| {
+            if let Some(me) = weak.upgrade() {
+                me.web_demand(on);
+            }
+        });
+        *me.web.lock().unwrap_or_else(PoisonError::into_inner) = Some(images);
+    }
+
+    fn web_demand(self: &Arc<Self>, on: bool) {
+        if on && let Err(e) = self.ensure_thread() {
+            tracing::warn!(error = %e, "web controller's pictures not started");
+            return;
+        }
+        let mut wanted = self.wanted.lock().unwrap_or_else(PoisonError::into_inner);
+        wanted.retain(|(c, _)| *c != WEB);
+        if on {
+            wanted.push((WEB, crate::web_state::WEB_FPS));
+        }
+        self.source
+            .set_fps(wanted.iter().map(|(_, f)| *f).max().unwrap_or(0));
+    }
+
+    fn run(&self) {
         let mut number = 0u64;
         let mut cells: Vec<(u32, u32, [u8; 36])> = Vec::with_capacity(PLUGIN_CELLS);
         let mut pixels: Vec<u8> = Vec::with_capacity(PLUGIN_CELLS * CELL_BYTES);
@@ -272,10 +319,52 @@ impl Pictures {
                 });
             if let Some(frame) = frame {
                 number += 1;
-                file.write(number, frame, &cells, &pixels);
+                if let Some(file) = self
+                    .shm
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .as_mut()
+                {
+                    file.write(number, frame, &cells, &pixels);
+                }
+                let web = self
+                    .web
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                if let Some(images) = web.filter(|i| i.wanting() > 0) {
+                    images.publish(jpegs(&cells, &pixels));
+                }
             }
         }
     }
+}
+
+/// The thumbnails of a reading in JPEG: the Program and each input by its number.
+fn jpegs(cells: &[(u32, u32, [u8; 36])], pixels: &[u8]) -> crate::web_state::Pictures {
+    let mut out = crate::web_state::Pictures::default();
+    let mut rgb = Vec::with_capacity((WIDTH * HEIGHT * 3) as usize);
+    for (n, (id, position, _)) in cells.iter().enumerate() {
+        let Some(cell) = pixels.get(n * CELL_BYTES..(n + 1) * CELL_BYTES) else {
+            continue;
+        };
+        rgb.clear();
+        for [r, g, b, _] in cell.as_chunks::<4>().0 {
+            rgb.extend_from_slice(&[*r, *g, *b]);
+        }
+        let mut jpeg = Vec::with_capacity(16 * 1024);
+        let coded = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY)
+            .encode(&rgb, WIDTH, HEIGHT, image::ExtendedColorType::Rgb8);
+        if coded.is_err() {
+            continue;
+        }
+        if *id == u32::MAX {
+            out.program = Some(jpeg);
+        } else if *position > 0 {
+            out.inputs.insert(*position, jpeg);
+        }
+    }
+    out
 }
 
 impl Pictures {

@@ -38,6 +38,7 @@ mod sport;
 mod srt_input;
 mod stinger;
 mod title_settings;
+mod web_settings;
 
 pub use api_settings::ApiView;
 pub use guest_settings::GuestFile;
@@ -286,6 +287,7 @@ pub struct Switcher {
     project: project_bar::ProjectUi,
     api: api_settings::ApiUi,
     guest_server: guest_settings::GuestServerUi,
+    web_ui: web_settings::WebUi,
     replay: replay::ReplayUi,
     ptz: ptz::PtzUi,
     /// The global keyboard shortcuts (`settings.json`, kept by the caller); the project's own
@@ -354,6 +356,7 @@ impl Default for Switcher {
             project: project_bar::ProjectUi::default(),
             api: api_settings::ApiUi::default(),
             guest_server: guest_settings::GuestServerUi::default(),
+            web_ui: web_settings::WebUi::default(),
             replay: replay::ReplayUi::default(),
             ptz: ptz::PtzUi::default(),
             global_shortcuts: vma_engine::default_shortcuts(),
@@ -1428,6 +1431,9 @@ impl Switcher {
 
         ui.separator();
         self.guest_server_section(ui, view);
+
+        ui.separator();
+        self.web_section(ui, view);
 
         ui.separator();
         self.automation_section(ui, view);

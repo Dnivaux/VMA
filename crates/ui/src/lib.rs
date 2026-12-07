@@ -339,6 +339,9 @@ impl MainUi {
         if let Some(settings) = self.switcher.take_guest_request() {
             self.api.apply_guests(settings);
         }
+        if let Some(settings) = self.switcher.take_web_request() {
+            self.api.apply_web(settings);
+        }
         if let Some(shortcuts) = self.switcher.take_global_shortcuts() {
             self.api.apply_shortcuts(shortcuts);
         }

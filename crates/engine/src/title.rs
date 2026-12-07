@@ -195,11 +195,19 @@ pub struct DataStatus {
 pub struct TemplateInfo {
     pub fields: Vec<TitleField>,
     pub clocks: Vec<u8>,
+    /// The show's data it names (`home.score`, `player.name`…, Phase 8B).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub data: Vec<String>,
 }
 
 impl TemplateInfo {
     pub fn is_empty(&self) -> bool {
-        self.fields.is_empty() && self.clocks.is_empty()
+        self.fields.is_empty() && self.clocks.is_empty() && self.data.is_empty()
+    }
+
+    /// Whether it is about a player (a sport title: its player is chosen).
+    pub fn names_player(&self) -> bool {
+        self.data.iter().any(|n| n.starts_with("player"))
     }
 }
 

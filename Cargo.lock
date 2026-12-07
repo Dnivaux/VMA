@@ -5711,6 +5711,8 @@ version = "0.0.1"
 dependencies = [
  "axum",
  "futures-util",
+ "getrandom 0.3.4",
+ "image",
  "memmap2",
  "rcgen",
  "rustls-pki-types",
@@ -5721,6 +5723,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-tungstenite 0.30.0",
  "tracing",
+ "vma-clock",
  "vma-core",
  "vma-engine",
 ]

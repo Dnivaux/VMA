@@ -417,6 +417,7 @@ mod tests {
                     field("Score", TitleFieldKind::Number, "3"),
                 ],
                 clocks: vec![2],
+                data: Vec::new(),
             },
         });
         (state, id)

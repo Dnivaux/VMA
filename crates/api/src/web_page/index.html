@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#16181d">
+<title>VMA · contrôleur</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <nav role="tablist" aria-label="Pages">
+    <button role="tab" data-page="shortcuts">Raccourcis</button>
+    <button role="tab" data-page="mixer">Mélangeur</button>
+    <button role="tab" data-page="match">Match</button>
+    <button role="tab" data-page="titles">Titres</button>
+    <button role="tab" data-page="tally">Tally</button>
+  </nav>
+  <p id="link" class="link">Connexion…</p>
+</header>
+
+<main>
+  <section id="shortcuts" class="page" hidden>
+    <div id="shortcut-grid" class="grid shortcuts"></div>
+    <p id="no-shortcuts" class="help" hidden>Aucun raccourci à montrer : cochez « Montrer dans le
+      contrôleur web » dans l'éditeur de raccourcis de VMA.</p>
+  </section>
+
+  <section id="mixer" class="page" hidden>
+    <div class="screens">
+      <figure class="preview"><img id="img-preview" alt="Preview"><figcaption id="cap-preview">Preview</figcaption></figure>
+      <figure class="program"><img id="img-program" alt="Program"><figcaption id="cap-program">Program</figcaption></figure>
+    </div>
+    <div class="row">
+      <button class="big cut" data-call="Cut">Cut</button>
+      <span id="transitions"></span>
+      <button class="big" data-call="QuickPlay">Quick Play</button>
+      <button class="big ftb" id="ftb" data-call="FadeToBlack">FTB</button>
+    </div>
+    <div class="row">
+      <span class="label">Overlays (input en Preview)</span>
+      <button class="mid overlay" data-overlay="1">1</button>
+      <button class="mid overlay" data-overlay="2">2</button>
+      <button class="mid overlay" data-overlay="3">3</button>
+      <button class="mid overlay" data-overlay="4">4</button>
+      <span class="spacer"></span>
+      <button class="mid rec" id="rec" data-call="StartStopRecording">Enregistrer</button>
+      <button class="mid stream" id="stream" data-call="StartStopStreaming">Streamer</button>
+    </div>
+    <div id="input-grid" class="grid inputs"></div>
+  </section>
+
+  <section id="match" class="page" hidden>
+    <div class="match">
+      <div class="team" data-side="Home"></div>
+      <div class="clock">
+        <p id="period" class="period"></p>
+        <p id="match-clock" class="time">00:00</p>
+        <button class="big" data-call="MatchClockStartStop" id="clock-toggle">Chrono</button>
+        <div class="row center">
+          <button class="mid" data-call="MatchClockAdjust" data-value="-1">−1 s</button>
+          <button class="mid" data-call="MatchClockAdjust" data-value="1">+1 s</button>
+        </div>
+        <button class="mid" data-call="MatchPeriodNext">Période suivante</button>
+        <p id="timeout" class="timeout" hidden></p>
+        <button class="mid" id="timeout-end" data-call="MatchTimeoutEnd" hidden>Fin du temps mort</button>
+      </div>
+      <div class="team" data-side="Away"></div>
+    </div>
+    <ul id="suspensions" class="suspensions"></ul>
+  </section>
+
+  <section id="titles" class="page" hidden>
+    <div class="row">
+      <label>Titre <select id="title-select"></select></label>
+      <span class="spacer"></span>
+      <span class="label">Overlay</span>
+      <button class="mid" data-title-overlay="1">1</button>
+      <button class="mid" data-title-overlay="2">2</button>
+      <button class="mid" data-title-overlay="3">3</button>
+      <button class="mid" data-title-overlay="4">4</button>
+    </div>
+    <div id="title-player" class="row" hidden>
+      <label>Équipe <select id="player-team"><option value="Home">Domicile</option><option value="Away">Visiteur</option></select></label>
+      <label>Joueur <select id="player-number"></select></label>
+    </div>
+    <form id="title-fields" class="fields"></form>
+    <div class="row">
+      <button class="big" id="title-update">Mettre à jour</button>
+      <button class="big secondary" id="title-revert">Revenir</button>
+    </div>
+    <div id="title-presets" class="row wrap"></div>
+  </section>
+
+  <section id="tally" class="page" hidden>
+    <label class="tally-choice">Input <select id="tally-select"></select></label>
+    <div id="tally-screen" class="tally-screen"><span id="tally-name"></span></div>
+  </section>
+</main>
+<p id="error" class="error" role="alert" hidden></p>
+<script src="app.js"></script>
+</body>
+</html>

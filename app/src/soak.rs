@@ -413,6 +413,15 @@ fn run(
     } else {
         None
     };
+    // 8B, H15: a match played fast and four sport titles for the whole run.
+    let match_load = if options.match_load {
+        Some(crate::match_load::MatchLoad::start(
+            soak.commands.clone(),
+            soak.state.clone(),
+        )?)
+    } else {
+        None
+    };
     // 7B, G11: two guests and their returns for the whole run.
     let guest_load = if options.guest_load {
         Some(crate::guest_load::GuestLoad::start(
@@ -694,6 +703,7 @@ fn run(
     let replay_load = replay_load.map(crate::replay_load::ReplayLoad::finish);
     let ptz_load = ptz_load.map(crate::ptz_load::PtzLoad::finish);
     let titles_load = titles_load.map(crate::titles_load::TitlesLoad::finish);
+    let match_load = match_load.map(crate::match_load::MatchLoad::finish);
     let auto_load = auto_load.map(crate::auto_load::AutoLoad::finish);
     // The guests stay connected until the report is written.
     let (guest_load, guests_online) = guest_load.map(crate::guest_load::GuestLoad::finish).unzip();
@@ -722,6 +732,7 @@ fn run(
         replay_load: replay_load.as_ref(),
         ptz_load: ptz_load.as_ref(),
         titles_load: titles_load.as_ref(),
+        match_load: match_load.as_ref(),
         guest_load: guest_load.as_ref(),
         auto_load: auto_load.as_ref(),
     };
@@ -776,6 +787,8 @@ struct Run<'a> {
     /// `--ptz-load`: what the simulated PTZ camera received (7A, G11).
     ptz_load: Option<&'a crate::ptz_load::PtzLoadReport>,
     titles_load: Option<&'a crate::titles_load::TitlesLoadReport>,
+    /// `--match-load`: the match played and its titles (8B, H15).
+    match_load: Option<&'a crate::match_load::MatchLoadReport>,
     /// `--guest-load`: what the two guests received (7B, G11).
     guest_load: Option<&'a crate::guest_load::GuestLoadReport>,
     auto_load: Option<&'a crate::auto_load::AutoLoadReport>,
@@ -1190,6 +1203,9 @@ fn report(options: &SoakOptions, soak: &SoakContext, run: &Run<'_>) -> (String, 
             .titles_load
             .is_none_or(crate::titles_load::TitlesLoadReport::passed)
         && run
+            .match_load
+            .is_none_or(crate::match_load::MatchLoadReport::passed)
+        && run
             .guest_load
             .is_none_or(crate::guest_load::GuestLoadReport::passed)
         && run
@@ -1540,6 +1556,9 @@ fn report(options: &SoakOptions, soak: &SoakContext, run: &Run<'_>) -> (String, 
     }
     if let Some(titles) = run.titles_load {
         crate::titles_load::write_report(&mut s, titles);
+    }
+    if let Some(game) = run.match_load {
+        crate::match_load::write_report(&mut s, game);
     }
     if let Some(automates) = run.auto_load {
         crate::auto_load::write_report(&mut s, automates);

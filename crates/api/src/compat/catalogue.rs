@@ -1030,6 +1030,17 @@ fn match_functions() -> Vec<FunctionInfo> {
             "7",
             true,
         ),
+        FunctionInfo {
+            input: Required,
+            ..f(
+                "SetTitlePlayer",
+                "Joueur d'un titre (Home ou Away)",
+                Optional,
+                "numéro (rien : personne)",
+                "7",
+                true,
+            )
+        },
     ]
 }
 

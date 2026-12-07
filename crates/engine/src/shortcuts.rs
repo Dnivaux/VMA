@@ -14,7 +14,7 @@ pub const MAX_SHORTCUTS: usize = 500;
 pub const MAX_SHORTCUT_TEXT: usize = 200;
 
 /// A key and the call it makes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shortcut {
     /// The key, by its name in the window toolkit (« A », « Space », « F1 », « 1 »…).
@@ -40,6 +40,19 @@ pub struct Shortcut {
     /// editor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected: Option<String>,
+    /// A button of the web controller's « Raccourcis » page (Phase 8C); then the key may be
+    /// empty (a button only).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub web: bool,
+    /// The button's title (empty: the function's name).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    /// The button's colour, `#RRGGBB` (empty: the page's).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub colour: String,
+    /// The button shows the thumbnail of the shortcut's input.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub thumbnail: bool,
 }
 
 /// How a shortcut names its input: the input itself (its key: renumbering does not change
@@ -58,8 +71,16 @@ impl Shortcut {
             let chars = t.chars().count();
             chars > 0 && chars <= MAX_SHORTCUT_TEXT
         };
-        text(&self.key)
+        let colour = |c: &str| {
+            c.is_empty()
+                || (c.len() == 7
+                    && c.starts_with('#')
+                    && c.chars().skip(1).all(|h| h.is_ascii_hexdigit()))
+        };
+        (text(&self.key) || (self.web && self.key.is_empty()))
             && text(&self.function)
+            && self.title.chars().count() <= MAX_SHORTCUT_TEXT
+            && colour(&self.colour)
             && self.function.chars().all(|c| c.is_ascii_alphanumeric())
             && self
                 .value
@@ -74,7 +95,9 @@ impl Shortcut {
 
     /// Whether `other` is pressed with the same key and modifiers.
     pub fn same_keys(&self, other: &Shortcut) -> bool {
-        self.key == other.key
+        // A button of the web controller alone has no key.
+        !self.key.is_empty()
+            && self.key == other.key
             && self.ctrl == other.ctrl
             && self.shift == other.shift
             && self.alt == other.alt
@@ -127,6 +150,7 @@ pub fn default_shortcuts() -> Vec<Shortcut> {
         value: None,
         duration_ms: None,
         selected: None,
+        ..Default::default()
     };
     let mut shortcuts: Vec<Shortcut> = (1..=9u32)
         .map(|n| {

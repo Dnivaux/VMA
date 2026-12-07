@@ -1179,12 +1179,15 @@ pub enum Source {
     Automate(crate::automation::AutomateId),
     /// `vma-data`: the values of a data source, its automatic advance (Phase 8A step 8).
     Data,
+    /// The web controller: a tablet or a phone of the operator (Phase 8C, ADR 0022).
+    Web,
 }
 
 impl Source {
-    /// The operator's hands: the UI, or the API (Companion, a control surface, a tool).
+    /// The operator's hands: the UI, the API (Companion, a control surface, a tool), the
+    /// web controller.
     pub fn is_operator(self) -> bool {
-        matches!(self, Self::Ui | Self::Api)
+        matches!(self, Self::Ui | Self::Api | Self::Web)
     }
 }
 

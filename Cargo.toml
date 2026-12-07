@@ -117,7 +117,7 @@ harfrust = "0.12"                                            # MIT
 epaint_default_fonts = "0.37"                                # (MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0
 # Control APIs (ADR 0012): their own runtime, two threads, never the render thread.
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util"] } # MIT
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] } # MIT (tower, hyper, http : MIT ; tungstenite : MIT OR Apache-2.0)
+axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio", "ws"] } # MIT (tower, hyper, http : MIT ; tungstenite : MIT OR Apache-2.0)
 tokio-tungstenite = "0.30"                                   # MIT (tests of the WebSocket only)
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] } # MIT OR Apache-2.0 (vma-auto's client; already under axum)
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] } # MIT OR Apache-2.0 (tests only)

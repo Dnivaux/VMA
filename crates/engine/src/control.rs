@@ -1496,6 +1496,7 @@ mod tests {
             value: None,
             duration_ms: None,
             selected: None,
+            ..Default::default()
         };
         let shortcuts = vec![
             shortcut.clone(),

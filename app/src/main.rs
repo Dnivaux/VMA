@@ -4,6 +4,7 @@ mod api_load;
 mod auto_load;
 mod cli;
 mod guest_load;
+mod match_load;
 mod ptz_load;
 mod replay_load;
 mod screens;
@@ -388,6 +389,7 @@ impl<'a> App<'a> {
                 std::sync::Arc::new(move |level| meters.read(level))
             }),
             Some(std::sync::Arc::new(engine.plugin_frames())),
+            engine.config().stream_clock,
         );
         // Synthetic sources asked for on the command line (soaks, rate tests). Without them a
         // soak still needs a moving picture on air: the test pattern. A normal session starts

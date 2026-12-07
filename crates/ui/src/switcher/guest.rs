@@ -175,8 +175,14 @@ const QR_SIDE: f32 = 240.0;
 /// Modules of white around the code (the quiet zone of ISO/IEC 18004).
 const QUIET_ZONE: usize = 4;
 
-/// The QR code of a link, dark on white whatever the theme (a phone reads it so).
+/// The QR code of a guest's link.
 fn qr_code(ui: &mut egui::Ui, url: &str) {
+    qr_code_named(ui, url, "QR code du lien de l'invité");
+}
+
+/// The QR code of a link, dark on white whatever the theme (a phone reads it so); `name`:
+/// what screen readers and tests call it.
+pub(super) fn qr_code_named(ui: &mut egui::Ui, url: &str, name: &str) {
     let Some((width, dark)) = qr_modules(url) else {
         ui.label(RichText::new("Lien trop long pour un QR code").color(WARNING));
         return;
@@ -186,9 +192,7 @@ fn qr_code(ui: &mut egui::Ui, url: &str) {
     let module = (QR_SIDE / modules as f32).floor().max(2.0);
     let side = module * modules as f32;
     let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(side), egui::Sense::hover());
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Image, true, "QR code du lien de l'invité")
-    });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, name));
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, Color32::WHITE);
     for (i, _) in dark.iter().enumerate().filter(|(_, dark)| **dark) {

@@ -1832,3 +1832,156 @@ fn titles_cost() {
     measure(false);
     measure(true);
 }
+
+/// H10 (8B.4): four sport titles in overlays 1–4 at 1080p50 — the score with the match clock
+/// running, two suspensions and a time-out, a player, a suspension with its clock, a goal —
+/// an animation every 500 ms and a goal every 2 s (the score and the goal laid out again):
+/// no missed tick, no frame dropped, and the GPU and CPU time per tick.
+/// `cargo test --release -p vma-engine --test render_loop match_cost -- --ignored --nocapture`
+/// (`VMA_TITLES_SECS`, 30 by default).
+#[test]
+#[ignore = "cost measure (H10); run on the dev machine, figures in ROADMAP.md"]
+fn match_cost() {
+    use vma_core::OverlayChannel;
+    use vma_engine::{
+        ClockAction, MatchAction, Player, Team, TeamSide, TitleMotion, TitleSubject, TitleTemplate,
+    };
+    let secs: u64 = std::env::var("VMA_TITLES_SECS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(30);
+    let Spawned {
+        mut engine,
+        mut reader,
+        adapter,
+        ..
+    } = spawn(FrameRate::FPS_50, Resolution::HD_1080);
+    let commands = engine.commands();
+    let state = engine.state();
+    let send = |c: Command| commands.send(Source::Script, c).unwrap();
+    let mut home = Team::of(TeamSide::Home);
+    home.name = "Besançon".into();
+    home.players = (1..=16)
+        .map(|n| Player {
+            number: n,
+            first: format!("Joueuse {n}"),
+            last: format!("Nom {n}"),
+            ..Player::default()
+        })
+        .collect();
+    send(Command::SetTeam {
+        side: TeamSide::Home,
+        team: home,
+    });
+    let gesture = |action| Command::Match {
+        action,
+        at_ns: None,
+    };
+    send(gesture(MatchAction::Clock(ClockAction::Start)));
+    for (side, number) in [(TeamSide::Home, 7), (TeamSide::Away, 12)] {
+        send(gesture(MatchAction::Suspension { side, number }));
+    }
+    for template in ["score", "joueur", "exclusion", "but"] {
+        send(Command::AddInput {
+            spec: InputSpec::Title {
+                template: TitleTemplate::Builtin(template.into()),
+            },
+            name: None,
+        });
+    }
+    assert!(wait_for(Duration::from_secs(5), || state
+        .load()
+        .inputs
+        .iter()
+        .filter(|i| i.title.is_some())
+        .count()
+        == 4));
+    let ids: Vec<_> = state
+        .load()
+        .inputs
+        .iter()
+        .filter(|i| i.title.is_some())
+        .map(|i| i.id)
+        .collect();
+    for id in &ids[1..] {
+        send(Command::SetTitleSubject {
+            input: *id,
+            subject: Some(TitleSubject {
+                team: TeamSide::Home,
+                player: Some(7),
+                player2: None,
+            }),
+        });
+    }
+    for (channel, id) in OverlayChannel::ALL.into_iter().zip(&ids) {
+        send(Command::OverlayIn {
+            channel,
+            input: *id,
+        });
+    }
+    assert!(wait_for(Duration::from_secs(10), || ids.iter().all(|id| {
+        state
+            .load()
+            .input(*id)
+            .and_then(|i| i.title.as_ref())
+            .is_some_and(|t| !t.template.fields.is_empty())
+    })));
+    let clock = engine.clock_stats();
+    let missed_before = clock.snapshot().missed;
+    let start = Instant::now();
+    let (mut next_anim, mut next_goal) = (start, start);
+    let mut turn = 0usize;
+    while start.elapsed() < Duration::from_secs(secs) {
+        reader.update();
+        let now = Instant::now();
+        if now >= next_anim {
+            let motion = if turn.is_multiple_of(2) {
+                TitleMotion::Out
+            } else {
+                TitleMotion::In
+            };
+            // The score stays; the three others come and go.
+            let input = ids[1 + (turn / 2) % 3];
+            send(Command::TitleAnimate {
+                input,
+                motion,
+                at_ns: None,
+            });
+            turn += 1;
+            next_anim += Duration::from_millis(500);
+        }
+        if now >= next_goal {
+            send(gesture(MatchAction::Score {
+                side: TeamSide::Home,
+                delta: 1,
+                scorer: Some(7),
+            }));
+            next_goal += Duration::from_secs(2);
+        }
+        std::thread::sleep(Duration::from_micros(16_667));
+    }
+    engine.stop();
+    let c = clock.snapshot();
+    let r = engine.render_stats().snapshot();
+    let cpu = engine.render_stats().cpu_summary();
+    let gpu = engine.render_stats().gpu_summary();
+    let ms = |d: Duration| d.as_secs_f64() * 1e3;
+    println!(
+        "{adapter} — 4 titres sport: {secs} s, {} ticks, {} missed, {} dropped (GPU)",
+        c.ticks,
+        c.missed - missed_before,
+        r.gpu_dropped
+    );
+    for (name, s) in [("CPU par tick", cpu.total), ("GPU par tick", gpu)] {
+        println!(
+            "  {name}: p50 {:.3} ms, p99 {:.3} ms, p99.9 {:.3} ms, max {:.3} ms ({} mesures)",
+            ms(s.p50),
+            ms(s.p99),
+            ms(s.p999),
+            ms(s.max),
+            s.count
+        );
+    }
+    assert_eq!(c.missed - missed_before, 0, "missed ticks");
+    assert_eq!(r.gpu_dropped, 0, "frames dropped by the GPU");
+}

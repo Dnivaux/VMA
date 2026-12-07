@@ -17,6 +17,8 @@ use crate::switcher::ApiView;
 struct Settings {
     api: ApiSettings,
     guests: GuestSettings,
+    /// The web controller (ADR 0022).
+    web: vma_api::web::WebSettings,
     /// The global keyboard shortcuts (`raccourcis.md`); absent: VMA's own of a first start.
     #[serde(skip_serializing_if = "Option::is_none")]
     shortcuts: Option<Vec<vma_engine::Shortcut>>,
@@ -46,6 +48,11 @@ pub struct ApiControl {
     /// The mixer's meters and the engine's pictures, for the automates (ADR 0020 § 5–6).
     levels: Option<vma_api::Levels>,
     pictures: Option<std::sync::Arc<dyn vma_api::pictures::PictureSource>>,
+    /// The web controller's settings and what became of it (ADR 0022).
+    web_settings: vma_api::web::WebSettings,
+    web_status: vma_api::ServerStatus,
+    /// The engine's stream clock (the match's clocks on the web controller).
+    stream: Option<vma_clock::StreamClock>,
 }
 
 impl std::fmt::Debug for ApiControl {
@@ -62,6 +69,7 @@ impl ApiControl {
     /// Reads the settings of `path` and starts the APIs (unless `enabled` is `false`), and
     /// the guests' server if `guests` (its self-signed certificate kept next to `path`); the
     /// automates may follow `levels` and `pictures`.
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
         path: PathBuf,
         enabled: bool,
@@ -70,6 +78,7 @@ impl ApiControl {
         guests: Option<vma_engine::GuestDoors>,
         levels: Option<vma_api::Levels>,
         pictures: Option<std::sync::Arc<dyn vma_api::pictures::PictureSource>>,
+        stream: Option<vma_clock::StreamClock>,
     ) -> Self {
         let settings = std::fs::read_to_string(&path)
             .ok()
@@ -95,7 +104,14 @@ impl ApiControl {
             local_host: local_address(),
             levels,
             pictures,
+            web_settings: settings.web,
+            web_status: vma_api::ServerStatus::Off,
+            stream,
         };
+        if control.web_settings.open && control.web_settings.token.len() != 32 {
+            control.web_settings.complete();
+            control.save();
+        }
         control.restart();
         control
     }
@@ -125,6 +141,23 @@ impl ApiControl {
                 if let Some(pictures) = &self.pictures {
                     api.set_pictures(std::sync::Arc::clone(pictures));
                 }
+                if let Some(clock) = self.stream {
+                    api.set_stream_clock(clock);
+                }
+                // The web controller (with the guests' certificate when HTTPS is asked).
+                let tls = if self.web_settings.https {
+                    let dir = self.path.parent().map(PathBuf::from).unwrap_or_default();
+                    match vma_api::guests::tls_config(&self.guest_settings.tls(dir)) {
+                        Ok(tls) => Some(std::sync::Arc::new(tls)),
+                        Err(e) => {
+                            tracing::error!(error = %e, "web controller's certificate");
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
+                api.start_web(&self.web_settings, tls);
                 if let Some(doors) = &self.guests {
                     let dir = self.path.parent().map(PathBuf::from).unwrap_or_default();
                     let config = vma_api::guests::GuestServerConfig {
@@ -160,6 +193,15 @@ impl ApiControl {
         self.restart();
     }
 
+    /// New settings for the web controller: saved, then the servers started again (its
+    /// tablets connect again by themselves unless the link or the password changed).
+    pub fn apply_web(&mut self, mut settings: vma_api::web::WebSettings) {
+        settings.complete();
+        self.web_settings = settings;
+        self.save();
+        self.restart();
+    }
+
     /// The global keyboard shortcuts (a first start: VMA's own).
     pub fn shortcuts(&self) -> Vec<vma_engine::Shortcut> {
         self.shortcuts
@@ -177,6 +219,7 @@ impl ApiControl {
         let text = serde_json::to_vec_pretty(&Settings {
             api: self.settings,
             guests: self.guest_settings.clone(),
+            web: self.web_settings.clone(),
             shortcuts: self.shortcuts.clone(),
         });
         let saved = text
@@ -200,6 +243,10 @@ impl ApiControl {
             .api
             .as_ref()
             .map_or(vma_api::ServerStatus::Off, Api::guest_status);
+        self.web_status = self
+            .api
+            .as_ref()
+            .map_or(vma_api::ServerStatus::Off, Api::web_status);
         ApiView {
             settings: self.settings,
             status: &self.status,
@@ -207,6 +254,9 @@ impl ApiControl {
             guests: &self.guest_status,
             guest_settings: &self.guest_settings,
             guest_host: self.guest_settings.link_host().unwrap_or(&self.local_host),
+            web: &self.web_status,
+            web_settings: &self.web_settings,
+            web_host: &self.local_host,
         }
     }
 }

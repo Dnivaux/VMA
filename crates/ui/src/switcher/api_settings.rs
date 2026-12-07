@@ -18,12 +18,17 @@ pub struct ApiView<'a> {
     pub guests: &'a vma_api::ServerStatus,
     pub guest_settings: &'a vma_api::guests::GuestSettings,
     pub guest_host: &'a str,
+    /// The web controller (ADR 0022), its settings, this machine's address for its link.
+    pub web: &'a vma_api::ServerStatus,
+    pub web_settings: &'a vma_api::web::WebSettings,
+    pub web_host: &'a str,
 }
 
 impl ApiView<'static> {
     /// No API (tests).
     pub fn none() -> Self {
         static NONE: std::sync::OnceLock<ApiStatus> = std::sync::OnceLock::new();
+        static NO_WEB: std::sync::OnceLock<vma_api::web::WebSettings> = std::sync::OnceLock::new();
         static NO_GUESTS: vma_api::guests::GuestSettings = vma_api::guests::GuestSettings {
             provided: false,
             cert: std::path::PathBuf::new(),
@@ -37,6 +42,9 @@ impl ApiView<'static> {
             guests: &vma_api::ServerStatus::Off,
             guest_settings: &NO_GUESTS,
             guest_host: "localhost",
+            web: &vma_api::ServerStatus::Off,
+            web_settings: NO_WEB.get_or_init(vma_api::web::WebSettings::default),
+            web_host: "localhost",
         }
     }
 }

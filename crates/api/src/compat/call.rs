@@ -35,6 +35,11 @@ impl Call {
     }
 
     /// The value of `name` (any case), if given and not empty.
+    /// Every parameter, in order.
+    pub fn params(&self) -> &[(String, String)] {
+        &self.params
+    }
+
     pub fn param(&self, name: &str) -> Option<&str> {
         self.params
             .iter()

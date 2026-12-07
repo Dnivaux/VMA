@@ -182,6 +182,9 @@ pub(crate) struct LayoutJob {
     position: TitlePosition,
     hidden: Vec<String>,
     data: BTreeMap<String, String>,
+    /// The data names `data` was taken for (a template naming others is not drawn yet: its
+    /// names go back to `vma-control`, which hands their values).
+    data_for: Vec<String>,
 }
 
 /// The show's data handed with a layout.
@@ -297,6 +300,10 @@ impl LayoutWorker {
             .retain(|j| Arc::strong_count(&j.slot) > 1 && !Arc::ptr_eq(&j.slot, &job.slot));
         if !self.draw(&job) {
             // The glyph atlas is full: emptied, and every title laid out again.
+            tracing::info!(
+                titles = self.last.len() + 1,
+                "glyph atlas full: emptied, titles laid out again"
+            );
             self.glyphs.clear();
             self.images.clear();
             let jobs = std::mem::take(&mut self.last);
@@ -323,6 +330,22 @@ impl LayoutWorker {
                 return true;
             }
         };
+        let names = template.data_names();
+        if !names.is_empty() && names != job.data_for {
+            // Its data first: what it names goes back to `vma-control` (the title keeps what
+            // it showed until then).
+            let before = job.slot.prepared.load_full();
+            job.slot.prepared.store(Arc::new(Prepared {
+                name: template.name.clone(),
+                fields: template.fields.clone(),
+                canvas: template.canvas,
+                clocks: clocks_of(&template),
+                data: names,
+                match_clocks: template.shows_match_clocks(),
+                ..(*before).clone()
+            }));
+            return true;
+        }
         let values = Values(job.fields.clone().into_iter().collect());
         let (w, h) = (self.resolution.width(), self.resolution.height());
         let p = job.position;
@@ -426,6 +449,7 @@ fn template_info(prepared: &Prepared) -> crate::title::TemplateInfo {
             })
             .collect(),
         clocks: prepared.clocks.clone(),
+        data: prepared.data.clone(),
     }
 }
 
@@ -486,6 +510,7 @@ type Wanted = (
     TitlePosition,
     Vec<String>,
     BTreeMap<String, String>,
+    Vec<String>,
 );
 
 impl TitleSync {
@@ -558,6 +583,7 @@ impl TitleSync {
                 title.position,
                 title.hidden.iter().cloned().collect(),
                 data,
+                prepared.data.clone(),
             );
             if entry.laid_out.as_ref() != Some(&wanted) {
                 let job = LayoutJob {
@@ -567,6 +593,7 @@ impl TitleSync {
                     position: wanted.2,
                     hidden: wanted.3.clone(),
                     data: wanted.4.clone(),
+                    data_for: wanted.5.clone(),
                 };
                 match factory.jobs.try_send(job) {
                     Ok(()) => entry.laid_out = Some(wanted),
