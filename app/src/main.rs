@@ -11,6 +11,7 @@ mod screens;
 mod soak;
 mod sync_diagnosis;
 mod titles_load;
+mod update;
 mod web_load;
 
 use anyhow::Context as _;
@@ -94,6 +95,9 @@ fn wgpu_options() -> egui_wgpu::WgpuConfiguration {
 }
 
 fn main() -> anyhow::Result<ExitCode> {
+    // Before anything else, and before any thread (ADR 0023).
+    update::installer_hooks();
+    update::packaged_gstreamer();
     let options = cli::parse(std::env::args().skip(1))?;
     if options.help {
         #[allow(clippy::print_stdout, reason = "--help output")]
@@ -112,6 +116,11 @@ fn main() -> anyhow::Result<ExitCode> {
         )
         .with_writer(log_writer)
         .init();
+
+    // Updates of an installed VMA, never during a soak (ADR 0023).
+    let updater = update::Updater::start(
+        options.soak.is_none() && std::env::var_os("VMA_NO_UPDATE").is_none(),
+    );
 
     // Autosaves, stream keys (ADR 0013).
     let config_folder = vma_io_gst::config_folder();
@@ -174,6 +183,7 @@ fn main() -> anyhow::Result<ExitCode> {
                     project: project.clone(),
                     secrets: Arc::clone(&secrets),
                     config_folder: config_folder.clone(),
+                    updates: updater.handle(),
                 };
                 let (options, device_lost, soak_handle, started) =
                     (&options, &device_lost, &soak_handle, &started);
@@ -204,6 +214,8 @@ fn main() -> anyhow::Result<ExitCode> {
         .run_app(&mut app)
         .context("window event loop failed")?;
     drop(app);
+    // VMA closed: a downloaded update goes in now.
+    updater.at_exit();
     match started.into_inner() {
         Some(Ok(())) => {}
         Some(Err(e)) => anyhow::bail!("start-up failed: {e}"),
@@ -294,6 +306,7 @@ struct Startup {
     project: Option<vma_engine::ProjectSnapshot>,
     secrets: Arc<std::sync::Mutex<vma_project::Secrets>>,
     config_folder: std::path::PathBuf,
+    updates: vma_ui::Updates,
 }
 
 impl<'a> App<'a> {
@@ -580,6 +593,7 @@ impl<'a> App<'a> {
                     options.project.clone(),
                 ),
                 api,
+                updates: startup.updates,
             },
         );
         if let Some((options, mut context)) = soak_context {

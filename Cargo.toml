@@ -69,6 +69,8 @@ quick-xml = "0.42"                                            # MIT (data source
 ureq = { version = "3.5", default-features = false, features = ["rustls-no-provider", "platform-verifier", "gzip"] } # MIT OR Apache-2.0
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] } # MIT OR Apache-2.0 OR ISC
 csv = "1.3"                                                  # Unlicense OR MIT (title presets CSV, data sources)
+# Updates of the installed VMA (ADR 0023), Windows only (app's target dependency).
+velopack = { version = "=1.3.39-g8d2844f", default-features = false } # MIT ; same version as the vpk tool that packs (ADR 0023)
 # Reads the QR codes back in the UI tests (tests only).
 rqrr = { version = "0.11", default-features = false }        # (MIT OR Apache-2.0) AND ISC
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot"] } # MIT OR Apache-2.0 (tests only; wgpu + snapshot: headless screenshots, dify MIT, image MIT OR Apache-2.0, open MIT, tempfile MIT OR Apache-2.0)

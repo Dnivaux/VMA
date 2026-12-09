@@ -49,6 +49,25 @@ veille. À la fin, le dossier « Rapports » apparaît, sélectionné : clic dro
 Compresser (ou Envoyer vers > Dossier compressé), et m'envoyer le fichier .zip obtenu.
 
 
+
+Le test d'une heure : « Test Windows - 1 h »
+--------------------------------------------
+Le test à passer avant chaque version. VMA mélange 6 sources, enregistre, joue un match
+avec ses titres, et huit pages du contrôleur web le pilotent, pendant une heure. Double-clic,
+puis Entrée, et ne plus toucher l'ordinateur (chargeur branché, fenêtre de VMA visible).
+Si Windows demande d'autoriser VMA sur le réseau : « Annuler » suffit. À la fin, m'envoyer
+le dossier « Rapports » compressé, comme pour le test de 40 minutes.
+
+
+Installer VMA (et recevoir ses mises à jour)
+--------------------------------------------
+Ce dossier ne se met jamais à jour. Pour une version qui se met à jour toute seule :
+télécharger « VMA-win-Setup.exe » sur la page des versions du projet (Releases), le lancer
+(SmartScreen : « Informations complémentaires » > « Exécuter quand même »). VMA s'installe
+sans mot de passe d'administrateur et s'ouvre par le menu Démarrer ou le bureau.
+Quand une nouvelle version existe, VMA la télécharge en arrière-plan et l'écrit en haut
+(« Mise à jour … prête ») : elle s'installe quand on ferme VMA, jamais pendant une émission.
+
 Le réalisateur au son : « Realisateur au son »
 ----------------------------------------------
 Un automate qui met à l'antenne la caméra de la personne qui parle (podcast). Il se lance à

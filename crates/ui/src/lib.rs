@@ -162,6 +162,34 @@ struct Picker {
 pub struct Services {
     pub project: ProjectFiles,
     pub api: ApiControl,
+    /// Updates of an installed VMA (ADR 0023).
+    pub updates: Updates,
+}
+
+/// An update downloaded and waiting for VMA to close (ADR 0023), and the operator's wish to
+/// restart now (clonable; filled by the application's updater).
+#[derive(Debug, Clone, Default)]
+pub struct Updates {
+    ready: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    /// « Redémarrer et mettre à jour »: VMA closes, the update is applied, VMA starts again.
+    pub restart: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Updates {
+    /// Version `version` is downloaded, applied when VMA closes.
+    pub fn set_ready(&self, version: String) {
+        *self
+            .ready
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(version);
+    }
+
+    pub fn ready(&self) -> Option<String> {
+        self.ready
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
 }
 
 /// Shortest time between two frames of the main window (60 Hz).
@@ -185,6 +213,7 @@ pub struct MainUi {
     picker: Option<Picker>,
     project: ProjectFiles,
     api: ApiControl,
+    updates: Updates,
 }
 
 impl MainUi {
@@ -197,7 +226,11 @@ impl MainUi {
         screens: Screens,
         services: Services,
     ) -> Self {
-        let Services { project, api } = services;
+        let Services {
+            project,
+            api,
+            updates,
+        } = services;
         let Readers {
             program,
             preview,
@@ -230,6 +263,7 @@ impl MainUi {
             picker: None,
             project,
             api,
+            updates,
         }
     }
 
@@ -296,6 +330,7 @@ impl MainUi {
         let html_unavailable = io.html_unavailable();
         let meters = self.engine.audio_meters();
         let levels = |level| meters.read(level);
+        let update_ready = self.updates.ready();
         let view = View {
             state: &state,
             commands: &commands,
@@ -329,6 +364,7 @@ impl MainUi {
             api: self.api.view(),
             titles: TitleLayouts(&titles),
             stream_ns: self.engine.config().stream_clock.map_or(0, |c| c.now()),
+            update_ready: update_ready.as_deref(),
         };
         self.switcher.show(ui, &view);
         let request = self.switcher.take_project_request();
@@ -341,6 +377,12 @@ impl MainUi {
         }
         if let Some(settings) = self.switcher.take_web_request() {
             self.api.apply_web(settings);
+        }
+        if self.switcher.take_update_restart() {
+            self.updates
+                .restart
+                .store(true, std::sync::atomic::Ordering::Release);
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
         }
         if let Some(shortcuts) = self.switcher.take_global_shortcuts() {
             self.api.apply_shortcuts(shortcuts);

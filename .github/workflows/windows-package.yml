@@ -3,8 +3,19 @@ name: Windows package
 # The folder a tester runs by double-click (packaging/windows): vma.exe, GStreamer without GPL
 # plugins, launchers. Built on demand (`gh workflow run windows-package.yml`); the artifact
 # "VMA-windows" is the zip to send.
+# With a version (`gh workflow run windows-package.yml -f version=0.1.0`), the same package is
+# also made into an installer and published as the GitHub Release v<version>, which installed
+# VMAs update to (Velopack, ADR 0023). Only from a commit whose CI is green.
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish (semver, e.g. 0.1.0); empty: the zip only"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
 
 env:
   CARGO_TERM_COLOR: always
@@ -68,6 +79,36 @@ jobs:
           $code = $LASTEXITCODE
           Remove-Item -Recurse -Force dist\VMA\Rapports
           exit $code
+      # --- ADR 0023: the installer and the update, only with a version.
+      - name: Velopack release (installer, update, GitHub Release)
+        if: inputs.version != ''
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw "version '$env:VERSION': x.y.z expected" }
+          # Same version as the velopack crate (Cargo.toml).
+          dotnet tool install -g vpk --version 1.3.39-g8d2844f
+          # Installed layout: vma.exe and its DLLs at the root (Velopack starts the main
+          # program there), then GStreamer's lib and libexec, the licences. No launcher.
+          $pack = New-Item -ItemType Directory -Force dist\pack
+          Get-ChildItem dist\VMA\bin | Where-Object { $_.Name -ne 'launch.ps1' } |
+              Copy-Item -Destination $pack -Recurse
+          foreach ($d in 'lib', 'libexec', 'Licences') { Copy-Item -Recurse "dist\VMA\$d" $pack }
+          $repo = "https://github.com/$env:GITHUB_REPOSITORY"
+          # The version before, for the delta (none the first time).
+          vpk download github --repoUrl $repo --token $env:GH_TOKEN -o dist\Releases
+          if ($LASTEXITCODE -ne 0) { Write-Host 'no release before: no delta' }
+          vpk pack --packId VMA --packVersion $env:VERSION --packTitle VMA --packAuthors VMA `
+              --packDir $pack --mainExe vma.exe -o dist\Releases
+          if ($LASTEXITCODE -ne 0) { throw 'vpk pack failed' }
+          vpk upload github --repoUrl $repo --token $env:GH_TOKEN -o dist\Releases --publish `
+              --releaseName "VMA $env:VERSION (prototype)" --tag "v$env:VERSION" `
+              --targetCommitish $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'vpk upload failed' }
+          Remove-Item -Recurse -Force dist\pack
       - uses: actions/upload-artifact@v4
         with:
           name: VMA-windows

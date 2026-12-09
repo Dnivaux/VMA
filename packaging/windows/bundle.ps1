@@ -5,7 +5,7 @@
 #   pwsh packaging/windows/bundle.ps1 -Out dist\VMA
 #
 # Layout (GStreamer's own, so that it finds its plugins relative to its DLLs):
-#   Ouvrir VMA.cmd, Test Windows - 40 min.cmd, Realisateur au son.cmd,
+#   Ouvrir VMA.cmd, Test Windows - 40 min.cmd, Test Windows - 1 h.cmd, Realisateur au son.cmd,
 #   LISEZMOI.txt
 #   bin\       vma.exe, vma-auto.exe, launch.ps1, the DLLs vma.exe and the plugins import,
 #              build.txt
@@ -109,7 +109,7 @@ function Copy-WithBom([string]$From, [string]$To) {
 Copy-WithBom (Join-Path $here 'launch.ps1') (Join-Path $bin 'launch.ps1')
 Copy-WithBom (Join-Path $here 'LISEZMOI.txt') (Join-Path $Out 'LISEZMOI.txt')
 Copy-Item (Join-Path $here 'Ouvrir VMA.cmd'), (Join-Path $here 'Test Windows - 40 min.cmd'),
-    (Join-Path $here 'Realisateur au son.cmd') $Out
+    (Join-Path $here 'Test Windows - 1 h.cmd'), (Join-Path $here 'Realisateur au son.cmd') $Out
 Copy-Item (Join-Path $repo 'docs\manual-tests\observation-reference-interface.md') (Split-Path $observation)
 Copy-Item (Join-Path $repo 'docs\manual-tests\images\vma-interface-2026-11-11.png') $observation
 Copy-Item (Join-Path $repo 'LICENSE-MIT') (Join-Path $licences 'VMA-MIT.txt')

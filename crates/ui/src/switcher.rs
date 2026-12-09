@@ -199,6 +199,8 @@ pub struct View<'a> {
     pub titles: TitleLayouts<'a>,
     /// The stream clock now (ns): the clocks of the match run on it.
     pub stream_ns: u64,
+    /// An update downloaded, applied when VMA closes (ADR 0023): its version.
+    pub update_ready: Option<&'a str>,
 }
 
 /// What the last layout of each title prepared (`None`: not laid out yet).
@@ -300,6 +302,8 @@ pub struct Switcher {
     sport: sport::SportUi,
     /// Time of the last frame shown (messages from outside a frame).
     last_time: f64,
+    /// « Redémarrer et mettre à jour » pressed, not taken yet.
+    update_restart: bool,
 }
 
 /// Size of the input thumbnails, as the reference lets the operator choose it.
@@ -365,6 +369,7 @@ impl Default for Switcher {
             titles_ui: title_settings::TitleUi::default(),
             sport: sport::SportUi::default(),
             last_time: 0.0,
+            update_restart: false,
         }
     }
 }
@@ -404,6 +409,9 @@ impl Switcher {
                             .color(WARNING),
                     )
                     .on_hover_text(reason);
+                }
+                if let Some(version) = view.update_ready {
+                    self.update_notice(ui, view, version);
                 }
                 if let Some((text, since)) = &self.message {
                     if now - since < MESSAGE_SECS {
@@ -521,6 +529,30 @@ impl Switcher {
         self.about_window(ui);
         self.shortcuts_window(ui, view);
         self.sport_windows(ui, view);
+    }
+
+    /// « Redémarrer et mettre à jour » was pressed (once).
+    pub fn take_update_restart(&mut self) -> bool {
+        std::mem::take(&mut self.update_restart)
+    }
+
+    /// An update is ready: it goes in when VMA closes; restarting now is offered only while
+    /// nothing records or streams (never during a show).
+    fn update_notice(&mut self, ui: &mut egui::Ui, view: &View<'_>, version: &str) {
+        ui.label(RichText::new(format!("Mise à jour {version} prête")).color(WARNING))
+            .on_hover_text("Elle s'installe quand on ferme VMA.");
+        let busy = view
+            .state
+            .outputs
+            .iter()
+            .any(|o| o.status.is_active() && !o.spec.is_fullscreen());
+        let restart = ui
+            .add_enabled(!busy, egui::Button::new("Redémarrer et mettre à jour"))
+            .on_disabled_hover_text("Après l'émission : un enregistrement ou un stream tourne");
+        if restart.clicked() {
+            self.update_restart = true;
+        }
+        ui.separator();
     }
 
     fn send(&mut self, ui: &egui::Ui, view: &View<'_>, command: Command) {

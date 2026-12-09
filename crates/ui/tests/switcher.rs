@@ -274,6 +274,7 @@ fn harness_on(state: State, render: bool) -> Harness<'static, Rig> {
                 },
                 titles: vma_ui::TitleLayouts(&|input| rig.titles.get(&input).cloned()),
                 stream_ns: rig.stream_ns,
+                update_ready: None,
             };
             rig.api_requests.extend(rig.switcher.take_api_request());
             rig.web_requests.extend(rig.switcher.take_web_request());

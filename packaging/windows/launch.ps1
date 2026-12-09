@@ -4,9 +4,11 @@
 #   -Mode Open  : VMA with 4 synthetic inputs, to look at the interface;
 #   -Mode Test  : the Windows soaks deferred since Phase 0 (A1 calm 30 min, then A13 hostile
 #                 10 min: docs/manual-tests/phase0-soak-hostile.md), one report each;
+#   -Mode Long  : the 1 h soak before a version (ADR 0023): 1080p50, 6 inputs, a recording,
+#                 a match with four sport titles, the web controller with eight pages;
 #   -Mode Smoke : 5 s soak, 720p25, one input (CI check of the package; exit 1 on failure).
-# $env:VMA_SOAK_SECS shortens both soaks of -Mode Test (dry run).
-param([ValidateSet('Open', 'Test', 'Smoke')][string]$Mode = 'Open')
+# $env:VMA_SOAK_SECS shortens the soaks of -Mode Test and -Mode Long (dry run).
+param([ValidateSet('Open', 'Test', 'Long', 'Smoke')][string]$Mode = 'Open')
 
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
@@ -129,6 +131,35 @@ switch ($Mode) {
             Show-Reports
             Wait-Enter 'fermer'
         }
+    }
+    'Long' {
+        $secs = if ($env:VMA_SOAK_SECS) { $env:VMA_SOAK_SECS } else { '3600' }
+        $report = Join-Path $reports "$day-long-1h-windows.md"
+        $rec = Join-Path $reports 'enregistrement'
+        New-Item -ItemType Directory -Force $rec | Out-Null
+        Save-Machine
+        Stop-Sleep
+        Write-Host ''
+        Write-Host '  TEST D''UNE HEURE : VMA ne doit perdre aucune image.'
+        Write-Host '  Portable : brancher le chargeur. Fermer les autres programmes.'
+        Write-Host '  VMA mélange 6 sources, enregistre, joue un match avec ses titres, et huit'
+        Write-Host '  pages du contrôleur web le pilotent. Laisser sa fenêtre visible, SANS TOUCHER'
+        Write-Host '  l''ordinateur pendant une heure. Elle se ferme seule à la fin.'
+        Write-Host '  Si Windows demande d''autoriser VMA sur le réseau : « Annuler » suffit.'
+        Write-Host ''
+        Wait-Enter 'commencer'
+        Write-Host '  Test en cours (1 h)...'
+        $code = Invoke-Vma "long-1h-$stamp" @('--soak', $secs, '--rate', '50', '--resolution', '1080p',
+            '--inputs', '6', '--record', $rec, '--match-load', '--web-load', '--no-journal',
+            '--report', $report)
+        Write-Host '  Test terminé.'
+        Show-Verdict $report $code
+        # The recording only proves it ran (its size is in the report): not sent.
+        Remove-Item -Recurse -Force $rec -ErrorAction SilentlyContinue
+        Write-Host '  C''est fini, merci ! Le dossier Rapports va apparaître, sélectionné :'
+        Write-Host '  clic droit dessus > Compresser (ou Envoyer vers > Dossier compressé), puis l''envoyer.'
+        Show-Reports
+        Wait-Enter 'fermer'
     }
     'Test' {
         $calm = if ($env:VMA_SOAK_SECS) { $env:VMA_SOAK_SECS } else { '1800' }
