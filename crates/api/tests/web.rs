@@ -292,3 +292,102 @@ fn calls_are_sent_from_the_web() {
         sent[0].1
     );
 }
+
+/// Readings of the Program and of every input, at the pace asked.
+struct FakePictures {
+    fps: std::sync::atomic::AtomicU32,
+    inputs: Vec<vma_core::InputId>,
+}
+
+impl vma_api::pictures::PictureSource for FakePictures {
+    fn set_fps(&self, fps: u32) {
+        self.fps.store(fps, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn next(
+        &self,
+        timeout: Duration,
+        cell: &mut dyn FnMut(Option<vma_core::InputId>, &[u8]),
+    ) -> Option<u64> {
+        let fps = self.fps.load(std::sync::atomic::Ordering::Relaxed);
+        if fps == 0 {
+            std::thread::sleep(timeout);
+            return None;
+        }
+        std::thread::sleep(Duration::from_secs(1) / fps);
+        cell(None, &[10; vma_engine::CELL_BYTES]);
+        for id in &self.inputs {
+            cell(Some(*id), &[(id.0 * 60) as u8; vma_engine::CELL_BYTES]);
+        }
+        Some(1)
+    }
+}
+
+/// H13: no reading while no page wants pictures; a page that asks gets the Program and the
+/// inputs in JPEG, 5 a second at most; when it goes, the readings stop.
+#[test]
+fn pictures_go_to_the_pages_that_ask_for_them() {
+    let settings = open("");
+    let (commands, reader) = headless(state()).unwrap();
+    let fake = std::sync::Arc::new(FakePictures {
+        fps: std::sync::atomic::AtomicU32::new(0),
+        inputs: reader.load().inputs.iter().map(|i| i.id).collect(),
+    });
+    let mut api = Api::start(&no_api(), commands, reader).unwrap();
+    api.set_pictures(fake.clone());
+    api.start_web(&settings, None);
+    let end = Instant::now() + Duration::from_secs(5);
+    let at = loop {
+        if let ServerStatus::Listening(at) = api.web_status() {
+            break SocketAddr::from((Ipv4Addr::LOCALHOST, at.port()));
+        }
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let fps = || fake.fps.load(std::sync::atomic::Ordering::Relaxed);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let mut watcher = socket(at, &settings.cookie()).await;
+        next_with(&mut watcher, |v| v.get("state").is_some()).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(fps(), 0, "no page wants pictures: no reading");
+        let mut viewer = socket(at, &settings.cookie()).await;
+        next_with(&mut viewer, |v| v.get("state").is_some()).await;
+        let ask = r#"{"images": ["program", "inputs"]}"#;
+        viewer
+            .send(tungstenite::Message::Text(ask.into()))
+            .await
+            .unwrap();
+        let started = Instant::now();
+        let (mut program, mut inputs) = (0u32, std::collections::BTreeSet::new());
+        while started.elapsed() < Duration::from_secs(2) {
+            let next = tokio::time::timeout(Duration::from_secs(1), viewer.next()).await;
+            if let Ok(Some(Ok(tungstenite::Message::Binary(bytes)))) = next {
+                assert_eq!(&bytes[5..7], &[0xFF, 0xD8], "a JPEG");
+                match bytes[0] {
+                    0 => program += 1,
+                    2 => {
+                        inputs.insert(u32::from_le_bytes(bytes[1..5].try_into().unwrap()));
+                    }
+                    other => panic!("kind {other}"),
+                }
+            }
+        }
+        assert_eq!(fps(), 5);
+        assert!(
+            (5..=11).contains(&program),
+            "{program} Program pictures in 2 s"
+        );
+        assert_eq!(inputs, [1, 2].into(), "each input by its number");
+        drop(viewer);
+        let end = Instant::now() + Duration::from_secs(2);
+        while fps() != 0 {
+            assert!(Instant::now() < end, "the readings stop with the last page");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        drop(watcher);
+    });
+}

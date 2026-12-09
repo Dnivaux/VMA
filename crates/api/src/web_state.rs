@@ -22,7 +22,8 @@ use crate::web::WebShared;
 
 /// Most state messages a second, and pictures.
 const STATE_EVERY: Duration = Duration::from_millis(50);
-const PICTURE_EVERY: Duration = Duration::from_millis(200);
+/// Below the 200 ms of 5 readings a second: a reading a little early is not skipped.
+const PICTURE_EVERY: Duration = Duration::from_millis(150);
 /// Pictures a second asked of the engine while a page wants them.
 pub const WEB_FPS: u32 = 5;
 

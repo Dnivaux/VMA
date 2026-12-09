@@ -11,6 +11,7 @@ mod screens;
 mod soak;
 mod sync_diagnosis;
 mod titles_load;
+mod web_load;
 
 use anyhow::Context as _;
 use std::process::ExitCode;
@@ -561,6 +562,7 @@ impl<'a> App<'a> {
                     io: io.as_ref().map(vma_io_gst::IoRuntime::probe),
                     config_folder: startup.config_folder.clone(),
                     native_api: api.native_address(),
+                    plugin_frames: engine.plugin_frames(),
                 },
             )
         });
