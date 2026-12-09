@@ -1262,6 +1262,8 @@ fn report(options: &SoakOptions, soak: &SoakContext, run: &Run<'_>) -> (String, 
                 "❌ ÉCHEC (synchro : décalage son / image de plus d'une image, flux relu interrompu ou flashs manquants)",
             (false, End::Completed) if run.replay_load.is_some_and(|r| !r.passed()) =>
                 "❌ ÉCHEC (replay : commande refusée, pas de retour à l'antenne, image perdue par un enregistreur ou le lecteur)",
+            (false, End::Completed) if c.missed == 0 && r.gpu_dropped == 0 =>
+                "❌ ÉCHEC (une charge du soak a échoué : voir son « Résultat » plus bas)",
             (false, End::Completed) => "❌ ÉCHEC (images manquées ou répétées)",
         }
     );

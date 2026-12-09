@@ -202,12 +202,19 @@ fn page(
     }
     let mut next_call = Instant::now() + CALL_EVERY;
     let mut waiting_tally: Option<(usize, Instant)> = None;
+    // The input in Preview as the tally last showed it: never the target, since a Preview
+    // that changes nothing sends no tally, and the delay read at the next change made by the
+    // soak would be its own (up to the next call, 500 ms), not the controller's.
+    let mut in_preview: Option<u64> = None;
     let mut turn = 0usize;
     while !stop.load(Ordering::Acquire) {
         if callers && Instant::now() >= next_call {
             turn += 1;
             let call = if k == 0 {
-                let target = turn % inputs + 1;
+                let mut target = turn % inputs + 1;
+                if in_preview == Some(target as u64) {
+                    target = target % inputs + 1;
+                }
                 waiting_tally = Some((target, Instant::now()));
                 format!(
                     r#"{{"id": {turn}, "call": {{"Function": "PreviewInput", "Input": {target}}}}}"#
@@ -258,15 +265,17 @@ fn page(
                         }
                     }
                 }
-                if let (Some((target, since)), Some(preview)) = (
-                    waiting_tally,
-                    value
-                        .pointer("/state/tally/preview")
-                        .and_then(serde_json::Value::as_array),
-                ) && preview.iter().any(|n| n.as_u64() == Some(target as u64))
+                if let Some(preview) = value
+                    .pointer("/state/tally/preview")
+                    .and_then(serde_json::Value::as_array)
                 {
-                    tally.push(since.elapsed().as_secs_f64() * 1000.0);
-                    waiting_tally = None;
+                    in_preview = preview.first().and_then(serde_json::Value::as_u64);
+                    if let Some((target, since)) = waiting_tally
+                        && in_preview == Some(target as u64)
+                    {
+                        tally.push(since.elapsed().as_secs_f64() * 1000.0);
+                        waiting_tally = None;
+                    }
                 }
             }
             Ok(Message::Binary(bytes)) => {
@@ -321,6 +330,11 @@ pub fn write_report(s: &mut String, r: &WebLoadReport) {
     let mut tally = r.tally_ms.clone();
     tally.sort_by(f64::total_cmp);
     let p50 = tally.get(tally.len() / 2).copied().unwrap_or(0.0);
+    let p99 = tally.get(tally.len() * 99 / 100).copied().unwrap_or(0.0);
+    let over = tally
+        .iter()
+        .filter(|&&ms| ms >= TALLY_WITHIN.as_secs_f64() * 1000.0)
+        .count();
     let _ = writeln!(s, "| Mesure | Valeur |\n|---|---|");
     let _ = writeln!(
         s,
@@ -337,7 +351,7 @@ pub fn write_report(s: &mut String, r: &WebLoadReport) {
     );
     let _ = writeln!(
         s,
-        "| **Tally après un appel** (p50 · max, limite {} ms) | **{p50:.0} ms · {:.0} ms** ({} mesures) |",
+        "| **Tally après un appel** (p50 · p99 · max, limite {} ms) | **{p50:.0} ms · {p99:.0} ms · {:.0} ms** ({} mesures, {over} au-delà) |",
         TALLY_WITHIN.as_millis(),
         r.tally_max(),
         r.tally_ms.len()
